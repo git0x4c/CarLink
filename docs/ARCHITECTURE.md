@@ -1,99 +1,67 @@
-# CarLink architecture
+# CarPlayLegacy44 Architecture
 
-How CarLink is put together: the modules, the processes, how a phone is detected and how a
-session runs. For the rules that keep it this way, see
-[`.claude/skills/carlink-dev/SKILL.md`](../.claude/skills/carlink-dev/SKILL.md); for the current
-connection design and its reasoning, [design/REBUILD_V2.md](../design/REBUILD_V2.md).
+This document describes the module layout, runtime design, and Android 4.3 / 4.4 (API 18/19, Dalvik) compatibility invariants of **CarPlayLegacy44**.
 
-## Processes and modules
+---
 
-```
-                ┌──────────────────── com.carlink.app (one APK) ─────────────────────┐
-                │ main process                                    │ ":aa" process     │
- USB ──────────▶│ UsbRouterActivity / UsbWatcher ─┐                │                   │
- Bluetooth ────▶│ SystemEventReceiver ─▶ Home ────┼─▶ SessionManager                    │
- Home / Connect▶│ HomeActivity, switcher ─────────┘   │  WirelessPolicy, DevicePreflight │
-                │                                     ├─▶ CarPlayAdapter ─▶ DiPlay       │
-                │                                     │    (CarPlayHostActivity)         │
-                │                                     └─▶ AndroidAutoAdapter ── broadcasts ─▶ AaCommandReceiver
-                │                                                 │   ◀── events ──── AaEngineHooks
-                │                                                 │      AapService (DiAuto)
-                └────────────────────────────────────────────────────────────────────┘
+## 1. Module Layout
+
+CarPlayLegacy44 is organized into four Gradle modules at the repository root:
+
+```text
+:mobile (com.carplaylegacy44.app)
+  ├── :common (com.shilapi.xcertplay.host)
+  │     └── :shared (com.shilapi.xcertplay.shared)
+  │           └── :jmdns (vendored JmDNS 3.6.3)
+  └── :shared
 ```
 
-Modules:
-
-| Module | Directory | Holds |
+| Module | Type | Responsibility |
 |---|---|---|
-| `:app` | `app/` | The APK: `CarLinkApplication`, Home and the other screens (`ui/`), the floating switcher (`switcher/`), `entry/HomeLauncher`, Diagnostics, `engine/EngineChrome`, UI copy and theme |
-| `:carlink-core` | `carlink-core/` | The connection backend as a library: `connection/` (`CarLinkCore`, `SessionManager`, adapters, `aa/`), `detect/`, `settings/`, `core/`, the USB/boot/Bluetooth entry points, `EventLog`, and the engines' manifest overrides |
-| `:carplay-shared`, `:carplay-common` | `vendor/diplay/` | The CarPlay engine (DiPlay), main process |
-| `:androidauto`, `:androidauto-contract` | `vendor/diauto/` | The Android Auto engine (DiAuto), `:aa` process |
+| `:mobile` | Android Application | Launcher packaging (`com.carplaylegacy44.app`), R8 release optimization, `MultiDexApplication` bootstrap, optional local `DIPLAY_AUTH_ASSETS_DIR` injection, and credential-leak guardrails (`rejectBundledCredentials`). |
+| `:common` | Android Library | Native-View UI (`LegacyHomeActivity`, `LegacySettingsActivity`), `CarPlayHostActivity` projection surface, foreground `DiPlaySessionService`, `CarPlayBackgroundSession` lifecycle, auto-connect state machine, boot receiver, and USB-friendly diagnostic export (`LegacyDiagnosticExport`). |
+| `:shared` | Android Library + NDK | Wireless/USB CarPlay, AirPlay RTSP/event/media transport, iAP2/Bluetooth bootstrap, Wi-Fi Direct & car-hotspot orchestration, audio decoders/renderers (including Concentus software Opus), and native C JNI libraries (`APP_PLATFORM=android-18`). |
+| `:jmdns` | Java 8 Library | Vendored JmDNS 3.6.3 with `JmDNSImpl.openMulticastSocket` ordering fixes required for reliable mDNS registration/discovery on Android 4.3/4.4. |
 
-- `carlink-core/src/main/java/com/carlink/core/connection/` is the connection layer:
-  `SessionManager` (one state machine, one engine at a time), `WirelessPolicy` (which paths, in
-  which order), `DevicePreflight` and `CarPlayPreflight` (problems with a one-tap fix before
-  anything opens), `CarPlayAdapter` and `AndroidAutoAdapter` (drive each engine through small
-  hooks), and `connection/aa/` (the Android Auto side that runs in `:aa`). The library's
-  packages are `com.carlink.core.*`; the app's stay `com.carlink.app.*`.
-- `detect/` tells iPhones from Android phones and probes whether the stereo's Bluetooth is an
-  external module apps cannot use (`ExternalBluetoothProbe`, [EXTERNAL_BLUETOOTH.md](../design/EXTERNAL_BLUETOOTH.md)); `entry/` holds the USB, boot and Bluetooth entry
-  points; `settings/` the unified settings (all in `:carlink-core`); `ui/` and `switcher/` the
-  screens (in `:app`).
-- **Process isolation.** Android Auto runs in its own `:aa` process, so DiAuto's singletons, car
-  mode, Conscrypt and its "kill process on disconnect" option cannot affect a CarPlay session.
-- **Minimal engine changes.** Every edit inside `vendor/` is a small, documented hook:
-  [VENDOR_CHANGES.md](VENDOR_CHANGES.md). Both engines update by applying the upstream diff since the recorded upstream commit (a subtree pull finds no merge base).
-- **Reusable backend.** `:carlink-core` (with the engines) is a library another app, such as a
-  car-stereo launcher, can depend on: [INTEGRATION.md](INTEGRATION.md).
+---
 
-Design and engineering references: [design/REBUILD_V2.md](../design/REBUILD_V2.md) (the current
-connection design), [dissection/DIPLAY.md](dissection/DIPLAY.md) and
-[dissection/DIAUTO.md](dissection/DIAUTO.md) (how each engine works and fails),
-[design/HOME_V2_RATIONALE.md](../design/HOME_V2_RATIONALE.md) (the current UI). CarLink ships in
-**English only**, including the engines' screens (`androidResources.localeFilters` in
-[`app/build.gradle.kts`](../app/build.gradle.kts)). It picks a size profile automatically (Settings › Display › Screen type):
-**Car display** (large touch targets and text, sized from the panel's pixels) or **Phone or
-tablet** (Material 3 sizes).
+## 2. API 18 / 19 (Dalvik) Invariants
 
-## Detection and sessions
+Older Android 4.4 head units run the **Dalvik VM** on 32-bit ARM CPUs with limited RAM and older vendor kernels. Every change must preserve these invariants:
 
-What the driver sees of this (which phone gets which engine, Wi-Fi Direct first, automatic
-reconnection, the switch prompt, one engine at a time) is described in
-[USER_GUIDE.md › How connections work](USER_GUIDE.md#how-connections-work). The rules behind it
-(`SessionManager`, `WirelessPolicy`, `PathMemory`, the stall playbook) are in the `carlink-dev`
-skill and [design/REBUILD_V2.md](../design/REBUILD_V2.md).
+1. **No Jetpack Compose / Material 3**: All driver-facing screens (`LegacyHomeActivity`, `LegacySettingsActivity`, `CarPlayHostActivity`) are built with standard Android framework Views and `Theme.Holo`-compatible styles.
+2. **DEX 035 & Single-DEX Target**: Release APKs are R8-shrunk to stay well under the 65,536 method-reference ceiling in a single `classes.dex` (`dex 035`), avoiding slow or fragile legacy MultiDex secondary-dex extraction on Dalvik.
+3. **API 18 Native Sysroot**: `:shared` compiles native code via `ndkBuild` with `APP_PLATFORM=android-18` using NDK `23.2.8568313` (r23c). Default APKs ship `armeabi-v7a` only.
+4. **Zero Unguarded Post-API-19 Calls**: Any platform API newer than API 19 must be strictly gated by `Build.VERSION.SDK_INT` checks (and isolated in compat helpers when needed to avoid Dalvik class-verifier failures).
+5. **Automated Verification**:
+   - `sh scripts/build.sh test` runs JVM unit tests across `:shared` and `:common`.
+   - `sh scripts/build.sh api19` runs `LegacyApi19SmokeTest` on Robolectric 4.12.2 against the actual Android 4.4 (API 19) framework jar.
+   - `sh scripts/build.sh audit <apk>` runs `scripts/audit-api19.py` directly on the built APK to verify DEX version, method counts, framework class references, and native ABIs.
 
-## Android 17 background audio
+---
 
-CarLink targets SDK 37. On Android 17 an app that targets 37 and plays audio, requests audio focus
-or changes volume while it is in the background needs a foreground service with while-in-use (WIU)
-capability; otherwise `requestAudioFocus` returns `AUDIOFOCUS_REQUEST_FAILED` and playback fails
-silently ([bg-audio](https://developer.android.com/about/versions/17/changes/bg-audio)). A
-foreground service gets WIU only when it is started while the app is visible (or through an
-exemption CarLink does not have: system component, notification or widget tap, a PendingIntent
-from another visible app). The same WIU decides whether the `microphone` type is granted
-(Android 14+). A running service keeps the WIU it got at its start.
+## 3. Native Fast Paths (`shared/src/main/jni/`)
 
-How each engine complies:
+To keep 720p/1080p CarPlay smooth on quad-core Cortex-A7/A9 Android 4.4 head units:
 
-- **CarPlay.** `DiPlaySessionService` is started only by `CarPlayHostActivity.startCarPlay`, i.e.
-  by the visible projection activity; DiPlay's reconnects (`restartCarPlay`) keep the service
-  running, and a new CarLink session reopens the activity first (`CarPlayAdapter.openHost`).
-- **Android Auto.** `AapService` runs in `:aa` and is started by `AaCommandHandler`. Every start
-  goes through `AaCommandHandler.start`: when the service is not running yet and no CarLink
-  screen (Home, either projection, any process) is in front, it opens Home
-  (`CarLinkHost.OpenReason.ENGINE_START`, allowed because CarLink may draw over other apps) and
-  waits up to 3 s for it before starting the service. This covers a phone found by `UsbWatcher`
-  while another app is in front and a retry after the driver left the projection. Bluetooth and
-  boot already open Home first (`SystemEventReceiver`), and a USB plug-in that reaches
-  `UsbRouterActivity` starts while that activity is in front.
-- `AapService` also takes the `microphone` type (Assistant and calls keep the microphone while
-  another app covers the projection) and falls back to `connectedDevice|mediaPlayback` if Android
-  refuses it.
+- **`liblegacy_fast.so`** (`legacy_fast.c`):
+  - **RFC 8439 ChaCha20-Poly1305 AEAD** implemented in pure C99 with zero heap allocations on the hot path, invoked via JNI (`LegacyFastNative`) by `AirPlayCrypto` to replace pure-Java BouncyCastle decryption of high-bitrate video and data streams.
+  - **TCP Keepalive Socket Configuration**: sets `SO_KEEPALIVE`, `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, and `TCP_KEEPCNT` directly on socket file descriptors on API 18/19 (where Java `Socket` lacks `ExtendedSocketOptions`) so half-open wireless links during driving are detected within seconds instead of stalling for minutes.
+- **USB / Accessory JNI helpers** (`usb_bulk.c`, etc.): compiled alongside against `APP_PLATFORM=android-18`.
 
-Check on an Android 17 emulator: `adb shell cmd audio set-hardening enable` (the shipped command
-is `set-hardening`, not the documented `set-enable-hardening`), then
-`adb shell dumpsys activity services com.andrerinas.openheadunit.aap.AapService` must show
-`getFgsAllowWiu_forStart=PROC_STATE_TOP` (not `DENIED`) and `types=0x00000092`; `AudioHardening`
-lines in logcat or `dumpsys audio` name an app that broke the rule.
+---
+
+## 4. Audio Architecture & Car Bluetooth Audio Mode
+
+Android 4.4 head units frequently suffer from audio focus conflicts, missing platform Opus codecs, or CPU/Wi-Fi contention when decoding audio alongside video:
+
+- **Software Opus (`aopus` default policy)**: Uses pure-Java `Concentus` (`io.github.jaredmdobson:concentus`) to decode CarPlay Opus navigation prompts on API 18–20, while skipping legacy media-key focus grabs (`skipLegacyKeyFocus = true`) and preserving RemoteControlClient metadata (`skipLegacyRcc = false`).
+- **Car Bluetooth Audio Mode (`disableAudioOutput`)**: Configurable in `Settings → Audio → 声音走车机蓝牙（仅画面与触控）`. When enabled, CarPlay negotiates video and touch only (`disableAudioOutput = true`), allowing the iPhone to keep media, navigation, and call audio routed over the car's native Bluetooth profile.
+
+---
+
+## 5. Session Lifecycle & Wireless Recovery
+
+- **Single-Task Projection Reopen**: `CarPlayBackgroundSession` tracks the active session across `CarPlayHostActivity` and `LegacyHomeActivity`. Tapping "打开 CarPlay" on Home while a session is active reorders `CarPlayHostActivity` to the front (`FLAG_ACTIVITY_REORDER_TO_FRONT`) without tearing down the live session.
+- **Auto-Connect & Manual Pause**: `AutoConnectPolicy` coordinates Bluetooth readiness, saved hotspot profile vs. Wi-Fi Direct, and optional automatic car-hotspot startup. Manually tapping **Disconnect** pauses automatic reconnection for 10 minutes (`AutoConnectPause`).
+- **Stall & Drop Recovery**: Native TCP keepalive, tolerant audio-stall/RTSP-heartbeat thresholds, and bounded exponential reconnect retries help sessions recover automatically when head-unit Wi-Fi hiccups mid-drive.

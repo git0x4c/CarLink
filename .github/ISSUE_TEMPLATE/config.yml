@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Troubleshooting guide
-    url: https://github.com/F-e-n-y-x/CarLink/blob/main/docs/TROUBLESHOOTING.md
-    about: What each message on Home means and what to do.
-  - name: Report a security vulnerability
-    url: https://github.com/F-e-n-y-x/CarLink/security/advisories/new
-    about: Please report security problems privately, not as a public issue.
+  - name: Android 4.4.2 Installation Guide
+    url: https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/INSTALL-4.4.2.md
+    about: Step-by-step installation and troubleshooting for Android 4.4 head units.
+  - name: Security Policy
+    url: https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/SECURITY.md
+    about: Please report security vulnerabilities privately instead of opening a public issue.

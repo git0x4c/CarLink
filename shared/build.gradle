@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.library'
+}
+android {
+    namespace = 'com.shilapi.xcertplay.shared'
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 18
+        targetSdk = 37
+
+        ndk {
+            // Include x86 so Android 4.3/4.4 x86 emulator builds can load the JNI libraries when requested.
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
+        }
+
+        externalNativeBuild {
+            ndkBuild {
+                arguments 'APP_PLATFORM=android-18'
+            }
+        }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // Pin NDK r23c by default so JNI libraries link against an actual android-18 sysroot
+    // (NDK r28 enforces an API 21 floor). Override with -Pcarplaylegacy44.ndkVersion=<ver> if needed.
+    ndkVersion = providers.gradleProperty('carplaylegacy44.ndkVersion').orElse('23.2.8568313').get()
+    externalNativeBuild {
+        ndkBuild {
+            path = file('src/main/jni/Android.mk')
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+dependencies {
+    compileOnly 'androidx.annotation:annotation:1.9.1'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
+    // API 18-20 pure Java Opus decoder (no new native ABI requirement).
+    implementation 'io.github.jaredmdobson:concentus:1.0.2'
+    // Vendored JmDNS 3.6.3 with Android 4.3/4.4 multicast-socket ordering fixes.
+    api project(':jmdns')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.17'
+}

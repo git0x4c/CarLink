@@ -1,342 +1,157 @@
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/carlink-mark-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/carlink-mark-light.svg">
-  <img alt="CarLink logo" src="docs/assets/carlink-mark-light.svg" width="120">
-</picture>
-
-# CarLink
-
-**CarPlay and Android Auto in one app, for any Android car stereo or tablet.**
-
-[![Latest release](https://img.shields.io/github/v/release/F-e-n-y-x/CarLink?label=release)](https://github.com/F-e-n-y-x/CarLink/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/F-e-n-y-x/CarLink/total)](https://github.com/F-e-n-y-x/CarLink/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![Android 7.1+](https://img.shields.io/badge/Android-7.1%2B%20(API%2025)-3DDC84?logo=android&logoColor=white)](#requirements)
-[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/F-e-n-y-x)
-[![Support by UPI](https://img.shields.io/badge/Support-UPI-7DF9C5)](#support-carlink)
-
-[**Download**](https://github.com/F-e-n-y-x/CarLink/releases/latest) ·
-[Install](#install) · [User guide](docs/USER_GUIDE.md) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md) · [Docs](docs/README.md) · [Support](#support-carlink)
-
-</div>
-
-Install CarLink on an Android car stereo, or on an Android tablet or phone used as the car's
-display. Plug in or connect your phone: an **iPhone gets CarPlay**, an **Android phone gets
-Android Auto**, by cable (USB) or wirelessly. CarLink works out which phone it is; there is
-nothing to choose.
-
-CarLink is generic: it is meant for any Android head unit or tablet, not one car brand. It
-combines two open-source engines, imported with their full history: **DiPlay** (CarPlay) and
-**DiAuto** (Android Auto), both written for BYD DiLink head units; their BYD-only features stay
-off unless you pick BYD as the car brand.
-
-<table>
-  <tr>
-    <td width="50%"><a href="docs/screenshots/home/home_ready-phone_car-landscape_dark.webp"><img src="docs/screenshots/home/home_ready-phone_car-landscape_dark.webp" alt="Home: ready to connect a known phone, with the phones list and the status line"></a><br><sub>Home: one question, your phones, and where each part stands</sub></td>
-    <td width="50%"><a href="docs/screenshots/home/home_connecting-steps_car-landscape_dark.webp"><img src="docs/screenshots/home/home_connecting-steps_car-landscape_dark.webp" alt="Connecting: live steps with timings"></a><br><sub>Connecting: live steps, and a notice when one is slow</sub></td>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/home/home_failed-car-hotspot-off_car-landscape_dark.webp"><img src="docs/screenshots/home/home_failed-car-hotspot-off_car-landscape_dark.webp" alt="A problem: the car hotspot is off, with the fix and a report code"></a><br><sub>A problem: the fix first, and a code to report it</sub></td>
-    <td><a href="docs/screenshots/home/home_connected-carplay_car-landscape_dark.webp"><img src="docs/screenshots/home/home_connected-carplay_car-landscape_dark.webp" alt="Connected: CarPlay running, with the connection details"></a><br><sub>Connected: what runs, how, and a one-tap phone switch</sub></td>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/switcher/switcher_panel_car-landscape_dark.webp"><img src="docs/screenshots/switcher/switcher_panel_car-landscape_dark.webp" alt="Floating button and its panel over CarPlay"></a><br><sub>Over CarPlay and Android Auto: a movable button and its panel</sub></td>
-    <td><a href="docs/screenshots/settings/settings_root_car-landscape_dark.webp"><img src="docs/screenshots/settings/settings_root_car-landscape_dark.webp" alt="Settings: categories on the left, flat rows on the right"></a><br><sub>Settings: short pages, one-tap choices</sub></td>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/home/home_ready-phone_car-landscape_light.webp"><img src="docs/screenshots/home/home_ready-phone_car-landscape_light.webp" alt="Home in the light theme"></a><br><sub>Day: follows the car's light mode</sub></td>
-    <td><a href="docs/screenshots/home/home_ready-phone_headunit-1024x600-lite_light.webp"><img src="docs/screenshots/home/home_ready-phone_headunit-1024x600-lite_light.webp" alt="Home on a 1024x600 head unit"></a><br><sub>On a 1024×600 head unit</sub></td>
-  </tr>
-</table>
-
-Rendered from the app's screens with sample data, not captured from a phone. Every screen and
-state, on every size (car displays, ultrawide, tablets, phones, split screen):
-[screenshot gallery](docs/screenshots/README.md).
-
-**How is CarLink different from ZLink, Car Link 2.0, Autokit or Headunit Reloaded?** CarLink is
-one free, open-source app that does **both** CarPlay and Android Auto, by cable or wirelessly,
-with no extra hardware, no account, no activation code and no ads. ZLink and "Car Link 2.0" are
-closed apps that come preinstalled on many stereos; Autokit is the companion app of Carlinkit
-dongles (you buy the dongle); Headunit Reloaded is Android Auto only. CarLink can live next to
-them, and tells you when another projection app is getting in the way.
-
-## Features
-
-- **Automatic detection.** iPhone → CarPlay, Android phone → Android Auto, from the USB device or
-  the phone's Bluetooth services. Nothing to choose.
-- **USB and wireless.** Wireless uses Wi-Fi Direct by default (no router or hotspot needed); the
-  car's own hotspot and the same Wi-Fi network are options.
-- **Plug and play.** Plugging in starts at once; the last phone reconnects by itself when CarLink
-  comes to the front.
-- **Switch phones.** A second phone asks "Switch to &lt;phone&gt;?" instead of taking over.
-- **A movable button over CarPlay and Android Auto.** Drag it anywhere out of your way; it shows an
-  iPhone or the Android robot and one status dot. Tap it for the phone switch, a screen dimmer,
-  picture size, the stereo's own apps, and back to CarLink. It stays clear of CarPlay's dock and
-  Android Auto's rail and never dims the map.
-- **Simple by default, complete when you need it.** Home asks one question with one button, shows
-  your phones and where Bluetooth, the network, the phone and the picture stand, and leads with the
-  fix when something is wrong. Settings are short pages with one-tap choices; each category's
-  **Advanced** has every engine option, split into CarPlay and Android Auto.
-- **Steering-wheel buttons.** Learn the car's buttons for voice, calls, media, a navigation knob
-  (Left, Right, Up, Down, Select), Back, Home and "CarLink controls". A learned knob also walks
-  CarLink's own screens.
-- **Any Android head unit or tablet**, with car-display and phone/tablet layouts, dark and light,
-  1024×600 to ultrawide.
-- **Light on cheap stereos.** Flat screens with no blur or glow, an even plainer mode for weak
-  hardware, and per-processor downloads of about 10-11 MB.
-- **In-app updates** from GitHub Releases, checked before they are installed.
-- **Car brands.** Pick your make (popular Indian makes, luxury makes, or Other); only BYD changes
-  behaviour, turning on the DiLink extras.
-- **Diagnostics and reporting.** Device checks with problems first, a shareable connection log, and
-  **Report on GitHub** (or a QR code to scan with your phone) with the details already filled in.
-
-## Requirements
-
-- **The display:** Android 7.1 or newer on ARM (`arm64-v8a` or `armeabi-v7a`) or Intel (`x86`):
-  a car stereo, a tablet or a phone used as the car's display. Install CarLink there, not on your phone.
-- **iPhone (CarPlay)** or **Android phone (Android Auto)**, with a USB cable, or with Bluetooth and
-  Wi-Fi on for wireless. Wireless needs pairing once, started from the phone.
-
-## Install
-
-1. Open [Releases](https://github.com/F-e-n-y-x/CarLink/releases/latest) on the display (or on a
-   computer, then copy the file over by USB stick or cable).
-2. Download the APK for your display. **Which APK do I pick?**
-   - `CarLink-X.Y.Z-arm64-v8a.apk`: most car stereos and tablets (64-bit ARM).
-   - `CarLink-X.Y.Z-armeabi-v7a.apk`: older 32-bit stereos (take it if the arm64-v8a one says
-     "App not installed").
-   - `CarLink-X.Y.Z-x86.apk`: Intel stereos.
-   - `CarLink-X.Y.Z.apk`: all of the above in one larger file; always works.
-
-   To check the file, compare its SHA-256 with the `.sha256` file of the same name
-   (`sha256sum -c CarLink-X.Y.Z-arm64-v8a.apk.sha256`). Later updates from inside CarLink pick
-   the matching APK by themselves.
-3. Open the APK. Android asks you to allow installing apps from the browser or file manager you
-   used ("Install unknown apps" › **Allow from this source**). Allow it, go back and tap
-   **Install**. If Google Play Protect warns about an unknown or "harmful" app, that is because
-   CarLink is not from the Play Store: tap **More details › Install anyway**, after checking the
-   SHA-256 and signing certificate below if you want to be sure.
-4. Open CarLink and follow the first-time setup.
-
-**Add to Obtainium.** [Obtainium](https://github.com/ImranR98/Obtainium) can track CarLink's GitHub
-releases and install each new one: in Obtainium tap **Add app** and paste
-`https://github.com/F-e-n-y-x/CarLink`, or open `obtainium://add/https://github.com/F-e-n-y-x/CarLink`
-on a device that has Obtainium ([deep links](https://wiki.obtainium.imranr.dev/deep_links/)).
-If it asks which APK to install, pick as in step 2.
-
-Each [release page](https://github.com/F-e-n-y-x/CarLink/releases) repeats these steps with the
-APK's own SHA-256 and the signing certificate.
-
-The release's package is `com.carlink.app`. It is signed with CarLink's own release key
-(certificate SHA-256
-`03:74:68:CA:5B:EB:70:EA:5F:68:54:33:29:B0:33:68:24:7D:FB:39:3D:3F:62:6A:6B:47:2D:10:E5:65:7D:21`;
-how to check it with `apksigner`: [user guide](docs/USER_GUIDE.md#install)). An APK signed with
-another key is not an official build and cannot update it.
-
-## First-time setup
-
-Setup takes about two minutes, and **Skip to Home** works on every step.
-
-1. **Your device.** Say what the screen is in: Car, Two-wheeler, Tablet or Mobile. The brand is
-   optional (only BYD changes anything).
-2. **Your phone.** iPhone (CarPlay) or Android (Android Auto).
-3. **Connect.** One **Allow** for what CarLink needs to find your phone (Bluetooth, nearby Wi-Fi
-   devices, location). Then pair from the phone: open its Bluetooth settings and tap the name shown
-   on screen. A tablet cannot start the car-kit side of pairing itself, so pairing is always
-   started on the phone. A cable works without pairing.
-4. **Done.** CarLink connects. On the phone, accept "Use CarPlay" or Android Auto's prompt the first
-   time, and keep it unlocked during the first connection.
-
-<table>
-  <tr>
-    <td width="33%"><a href="docs/screenshots/setup/setup_hello_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_hello_car-landscape_dark.webp" alt="Setup: welcome screen"></a><br><sub>Hello: about two minutes</sub></td>
-    <td width="33%"><a href="docs/screenshots/setup/setup_device-car_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_device-car_car-landscape_dark.webp" alt="Setup: what is this screen in, Car selected"></a><br><sub>1 · Your device</sub></td>
-    <td width="33%"><a href="docs/screenshots/setup/setup_phone_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_phone_car-landscape_dark.webp" alt="Setup: which phone"></a><br><sub>2 · Your phone</sub></td>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/setup/setup_allow_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_allow_car-landscape_dark.webp" alt="Setup: let CarLink find your phone, with the permissions it needs"></a><br><sub>3 · One Allow, each permission explained</sub></td>
-    <td><a href="docs/screenshots/setup/setup_pair-iphone_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_pair-iphone_car-landscape_dark.webp" alt="Setup: pair from the iPhone's Bluetooth settings"></a><br><sub>3 · Pair from the phone</sub></td>
-    <td><a href="docs/screenshots/setup/setup_done_car-landscape_dark.webp"><img src="docs/screenshots/setup/setup_done_car-landscape_dark.webp" alt="Setup: done"></a><br><sub>4 · Done: connected; microphone and the rest whenever you like</sub></td>
-  </tr>
-</table>
-
-Details: [user guide › First-time setup](docs/USER_GUIDE.md#first-time-setup).
-
-## Updates
-
-CarLink checks this repository's Releases at most **every 6 hours**, only while its own screen is
-open and **no phone is connecting or connected**, and asks before downloading. Before installing,
-it checks the download's SHA-256, package, version and signing key, and deletes it if any check
-fails. **Settings › About** has **Check for updates** and turns the automatic checks off. Only
-the official release updates itself; the only data sent is the request to GitHub's public API.
-Details: [user guide › Updates](docs/USER_GUIDE.md#updates).
-
-## What works and what's tested
-
-What CarLink supports:
-
-| | Over USB | Wirelessly |
-|---|---|---|
-| **CarPlay** (iPhone) | yes | yes: Wi-Fi Direct (default), the car's own hotspot, or the same Wi-Fi network (opt-in) |
-| **Android Auto** (Android phone) | yes | yes: Wi-Fi Direct (default) or the same Wi-Fi network (opt-in) |
-
-Proven on a real device, so far one: a Redmi Pad Pro 5G (Android 16) with an iPhone and a
-Samsung Galaxy S25 Ultra, 2026-10-09:
-
-- CarPlay over USB (about 3.4 s from plug-in to picture), Android Auto over USB (about 3.8 s),
-  Android Auto over Wi-Fi Direct (about 5 s) and CarPlay over Wi-Fi Direct (about 16-20 s,
-  mostly paging the iPhone over Bluetooth), and Android Auto over the same Wi-Fi network;
-- CarPlay over the same Wi-Fi network failed on that router (it does not pass mDNS between
-  clients; see [known limits](docs/USER_GUIDE.md#known-limits)).
-
-**Not tested yet:** the car-hotspot path (the tablet has no car to join), other head units and
-tablets, and Android 7.1-9.
-**The signed 1.0.0 release build has not been tested on a device yet**; the results above come
-from development builds of the same code. This README will say so when it has been. Reports from
-other head units are very welcome.
-
-## FAQ
-
-**Which phone gets what?** An iPhone always gets CarPlay and an Android phone Android Auto.
-CarLink decides from the USB vendor ID or the phone's Bluetooth services, and remembers it.
-
-**Do I need a router or the car's hotspot for wireless?** No. Wi-Fi Direct links the phone and the
-display directly. During wireless Android Auto the phone's apps use mobile data, because that link
-has no internet.
-
-**Why doesn't my phone connect by itself when I get in?** A tablet is not a Bluetooth car kit, so
-the phone never connects to it on its own; CarLink starts the last phone when its Home comes to
-the front. A car head unit with hands-free roles is reconnected by the phone itself.
-
-**Home says "Your iPhone couldn't reach this screen".** Your Wi-Fi router blocks the link CarPlay
-needs. Tap **Use Wi-Fi Direct**, or use a cable.
-
-**My stereo says "Wireless isn't available on this stereo yet".** Its Bluetooth is a separate
-module apps can't use (common on FYT and ZLink-type stereos). Use a USB cable; see
-[troubleshooting](docs/TROUBLESHOOTING.md#while-connecting).
-
-**Does the car brand matter?** Only BYD changes anything (head-up display, instrument cluster,
-steering-wheel keys). The brand never reaches the phone.
-
-**The stereo's own ZLink or "Car Link 2.0" keeps taking the phone.** Many stereos ship one of these
-preinstalled, and it can grab the USB port or the phone's Bluetooth first. Setup and Diagnostics
-point it out and offer to turn it off where the stereo allows it.
-
-**How do I set up the steering-wheel buttons?** **Settings › Car › Steering-wheel buttons**: pick
-an action, press the car's button. For a navigation knob, learn Left, Right and Select (CarPlay
-ignores the knob until they are learned). Learn "CarLink controls" to open the floating button's
-panel from the wheel.
-
-**Does it start by itself when the car starts?** Turn on **Settings › Connection › Start when the
-car turns on**. Some stereos also need CarLink allowed in their own auto-start list.
-
-**Android 4.4 to 7.0, or other languages?** Not supported: CarLink needs Android 7.1 or newer, and
-it is in English only for now.
-
-**Something doesn't work.** See [troubleshooting](docs/TROUBLESHOOTING.md) for every message
-Home shows. To report a bug from the stereo itself, tap **Report on GitHub** (on Home when it
-couldn't connect, or at the top of **Diagnostics**, at the foot of the Settings rail): the stereo's browser opens a new
-issue with the version, the screen, the error and a log excerpt filled in, and you tap Submit
-(the browser must be signed in to GitHub). Or use **Share log** and
-[open an issue](https://github.com/F-e-n-y-x/CarLink/issues/new/choose) yourself.
-
-## CarPlay notice
-
-> [!WARNING]
-> CarLink is **not an Apple-certified product**. As in DiPlay's releases, the release APK bundles
-> an experimental accessory identity recovered from public Carlinkit firmware, not a newly
-> provisioned MFi identity for CarLink. A bundled private key is extractable. Acceptance after
-> future iOS updates, reliability across head units and suitability of that identity for general
-> distribution are unresolved: **there is no guarantee that CarPlay keeps working after an iOS
-> update.** Builds from this source contain no accessory identity
-> ([building](docs/BUILDING.md#carplay-authentication-files-not-in-git)). Android Auto does not
-> depend on it.
-
-## For developers
-
-Building, architecture, the reusable `:carlink-core` library (for a launcher or another app),
-releasing and the engine changes are in the [documentation index](docs/README.md):
-[building](docs/BUILDING.md) · [architecture](docs/ARCHITECTURE.md) ·
-[integration](docs/INTEGRATION.md) · [releasing](docs/RELEASING.md) ·
-[contributing](CONTRIBUTING.md) · [security](SECURITY.md) · [changelog](CHANGELOG.md).
-Tests run locally, and `scripts/release.sh` runs them before every release. The only GitHub
-Action is a weekly report (`.github/workflows/upstream-watch.yml`) that opens an issue when the
-DiPlay, DiAuto or Open Headunit projects have new commits to review.
-
-## Support CarLink
-
-CarLink is free and open source, and it is built in spare time. Supporting a new stereo usually
-means research: buying the head unit or Bluetooth module, phones and adapters to test with, and
-the hours spent taking logs apart. If CarLink works in your car, or you want it to work in yours,
-you can chip in. Every contribution goes into that research and test hardware.
-
-### Anywhere in the world: GitHub Sponsors
-
-Monthly or one-time, by card, straight through GitHub (GitHub takes no fee).
-
-<p align="center">
-  <a href="https://github.com/sponsors/F-e-n-y-x"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-%E2%9D%A4-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor CarLink on GitHub"></a>
-</p>
-
-### In India: UPI
-
-<p align="center">
-  <img src="docs/assets/carlink-upi-card.svg" width="640" alt="Support CarLink by UPI. Scan the QR code with any UPI app, or pay to the UPI ID ayushsoni2911@okaxis (Ayush Soni).">
-</p>
-
-| | |
-| :--- | :--- |
-| **UPI ID** | `ayushsoni2911@okaxis` |
-| **Name** | Ayush Soni |
-| **Apps** | Google Pay, PhonePe, Paytm, BHIM or any UPI app (India) |
-
-Can't send money? Starring the repository, [reporting a problem](https://github.com/F-e-n-y-x/CarLink/issues)
-with your stereo's log, or telling another driver about CarLink helps just as much.
-
-### Sponsors
-
-Thank you to everyone who supports CarLink:
-
-<table>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://github.com/thehijacker">
-        <img src="https://github.com/thehijacker.png?size=120" width="80" height="80" alt="thehijacker"><br>
-        <sub><b>@thehijacker</b></sub>
-      </a>
-    </td>
-  </tr>
-</table>
-
-## Credits
-
-CarLink is built on two engines, both by [shihabal3amri](https://github.com/shihabal3amri), kept
-with their full history:
-
-- **[DiPlay](https://github.com/shihabal3amri/DiPlay)** (CarPlay), based on
-  [xcertplay](https://github.com/shilapi/xcertplay) by shilapi: `vendor/diplay`.
-- **[DiAuto](https://github.com/shihabal3amri/DiAuto)** (Android Auto), a fork of
-  [Open Headunit](https://github.com/andreknieriem/open-headunit), based on Headunit Revived and
-  [Michael Reid's headunit](https://github.com/mikereidis/headunit): `vendor/diauto`.
-
-Thank you to the authors of both engines and of the projects they build on. CarLink's About
-screen lists the other components and shows the full license texts.
-
-## License
-
-CarLink as a whole is distributed under the **GNU Affero General Public License v3.0**
-([LICENSE](LICENSE)). If you distribute CarLink, or let people use it over a network, you must
-offer its complete source code; every release is tagged in this repository (`vX.Y.Z`).
-
-The engines keep their own licenses: DiPlay is GNU GPL v3.0 (`vendor/diplay/LICENSE`, as is
-xcertplay) and DiAuto is GNU AGPL v3.0 (`vendor/diauto/LICENSE`). GPL v3 §13 allows combining
-GPL-3.0 and AGPL-3.0 code; the combination is distributed under the AGPL-3.0.
-
-## Trademarks
-
-CarLink is not affiliated with or endorsed by Apple, Google or BYD. CarPlay is a trademark of
-Apple Inc.; Android Auto is a trademark of Google LLC. BYD and DiLink belong to their owner. Other
-car makes are named only to identify the car.
+# CarPlayLegacy44
+
+[English](README_EN.md) | **简体中文**
+
+专为 **Android 4.3 / 4.4（API 18/19，Dalvik，32 位 ARM）老车机** 打造的稳定开源无线 CarPlay 接收端。
+
+本项目 Fork 自 [F-e-n-y-x/CarLink](https://github.com/F-e-n-y-x/CarLink)（核心协议引擎源自 [shihabal3amri/DiPlay](https://github.com/shihabal3amri/DiPlay) 与 [shilapi/xcertplay](https://github.com/shilapi/xcertplay)），移除了依赖 Android 7.1+（API 25+）与 Jetpack Compose 的主线模块，将原本独立的 Legacy 产线提升为仓库主工程，并针对 **Android 4.4 车机稳定性、蓝牙音源直通、Dalvik 流畅度与断线恢复** 做了持续优化。
+
+---
+
+## 核心特性
+
+- **原生兼容 Android 4.3 / 4.4（API 18/19）**
+  - 纯原生 Android View 界面，无 Jetpack Compose 运行时负担；
+  - 产出的 Release APK 经过 Dalvik 专项校验：DEX `035` 格式、单 DEX 方法数 `<= 65,536`、纯 32 位 ARM（`armeabi-v7a`）动态库且链接 `APP_PLATFORM=android-18`；
+  - 内置 `scripts/audit-api19.py` 与 API 19 Robolectric 冒烟测试，避免误引入高版本 API。
+- **稳定无线 CarPlay 与无人值守自动连接**
+  - 支持 **车机原厂热点** 与 **本地直连（Wi-Fi Direct，不接管手机蜂窝流量）** 两种热点模式；
+  - 支持「打开应用时连接 / 自动开启车机热点 / 车机开机自启」三项自动开关与启动前自检；
+  - 支持后台保活与首页一键重新拉起已连接的 CarPlay 画面；
+  - 针对行车途中的无线掉线做了强化：JNI 原生 TCP Keepalive（快速探测半开死链）、音频短暂卡顿容错、宽容心跳超时以及自动重连退避。
+- **车机蓝牙音源模式（仅画面与触控）**
+  - 可在 `设置 → 音频` 开启 **「声音走车机蓝牙（仅画面与触控）」**；
+  - 开启后 CarPlay 不再接管音频流，音乐、导航语音与通话直接走 iPhone 与车机原厂蓝牙链路，大幅降低老车机 CPU 与 Wi-Fi 压力，缓解蓝牙/音频卡顿。
+- **Dalvik / 低算力车机流畅度优化**
+  - **C/JNI 原生 RFC 8439 ChaCha20-Poly1305（`liblegacy_fast.so`）**：替换纯 Java/BouncyCastle 热路径加解密，显著降低 1080p/720p 视频流解密 CPU 占用与 Dalvik GC 抖动；
+  - 零拷贝 `ByteBuffer` 复用与 `SurfaceView` 视频解码队列优化；
+  - 内置纯 Java Opus 软件解码器（Concentus），修复 Android 4.3/4.4 系统 `MediaCodec` 缺少 Opus 解码导致导航无声的问题。
+- **无 ADB 实车诊断**
+  - 支持将脱敏诊断报告（不含 Wi-Fi 密码、SSID、设备 MAC 地址）一键导出到车机 U 盘。
+
+---
+
+## 系统要求
+
+| 项目 | 要求 |
+|---|---|
+| 车机系统 | Android 4.3 / 4.4 及以上（`minSdk = 18`，重点验证目标 Android 4.4.2 / API 19） |
+| CPU 架构 | 32 位 ARM（`armeabi-v7a`）；模拟器调试可通过 `-Pcarplaylegacy44.allAbis=true` 包含 `x86` |
+| 无线能力 | 车机蓝牙（配对 iPhone） + 车机 Wi-Fi 热点或 Wi-Fi Direct |
+| 手机端 | 支持无线 CarPlay 的 iPhone |
+| 应用包名 | `com.carplaylegacy44.app`（Debug 版：`com.carplaylegacy44.app.debug`） |
+
+---
+
+## 快速安装与使用
+
+详细的 U 盘安装、首次三步引导、实车验证步骤请查阅：
+
+- [Android 4.4.2 车机安装指南](docs/INSTALL-4.4.2.md)
+- [实车验证与排障清单](docs/CAR-TEST.md)
+- [项目架构与 API 19 兼容性说明](docs/ARCHITECTURE.md)
+
+### 首次使用三步走
+
+1. 在 iPhone 蓝牙中与**车机原厂蓝牙**配对；
+2. 打开 **CarPlayLegacy44**，点「选择 iPhone」选中已配对的手机；
+3. 点「打开车机热点」后点「读取车机热点」保存热点信息（或在 `设置 → 连接` 中切换为「本地直连」）；
+4. 点击「连接 CarPlay」即可；如需上车自动连接，打开首页下方的三个自动开关。
+
+> **关于声音卡顿的建议**：如果你的老车机在使用软件音频播放时出现声音断续或卡顿，建议进入 `设置 → 音频`，开启 **「声音走车机蓝牙（仅画面与触控）」**，保持 iPhone 连接车机蓝牙并将车机音源切至蓝牙媒体。
+
+---
+
+## 从源码构建
+
+### 环境依赖
+
+- **JDK 17+**（运行 API 19 Robolectric 冒烟测试需要可用的 JDK 17 toolchain，Gradle 会自动发现或通过 foojay 下载）
+- **Android SDK**：已安装 `platforms;android-37`（编译）、`platforms;android-19`（APK 审计）
+- **Android NDK**：`23.2.8568313`（NDK r23c，用于实际链接 `APP_PLATFORM=android-18`；NDK r28 最低仅支持 API 21）
+- **Python 3**（用于 `scripts/audit-api19.py`）
+
+### 常用命令
+
+```sh
+# 1. 运行 JVM 单元测试（:shared + :common）
+sh scripts/build.sh test
+
+# 2. 运行 Android 4.4 (API 19) Robolectric 冒烟测试
+sh scripts/build.sh api19
+
+# 3. 构建源码版 Debug APK（不含 MFi 认证文件，用于开发/界面验证）
+sh scripts/build.sh debug
+
+# 4. 对 APK 执行 API 19 / Dalvik 兼容性审计
+sh scripts/build.sh audit mobile/build/outputs/apk/debug/mobile-debug.apk
+```
+
+### 构建独立实车 Release APK（MFi 认证说明）
+
+> **重要**：本开源仓库**不包含**任何 CarPlay / MFi 配件私钥或证书文件（构建任务 `rejectBundledCredentials` 会在打包阶段强制检查，防止密钥误提交）。
+
+如需构建可直接用于实车连接的独立 Release APK，请将自行准备的离线认证目录通过环境变量 `DIPLAY_AUTH_ASSETS_DIR` 传入（该目录需包含 `offline-mfi/identity.pk8` 与 `offline-mfi/certificate.p7b`）：
+
+```sh
+DIPLAY_AUTH_ASSETS_DIR=/path/to/your/private-dir sh scripts/build.sh release
+```
+
+构建产物将输出到 `dist/CarPlayLegacy44-<version>-ARMv7.apk`（附带 `.sha256` 校验文件），并自动运行 `scripts/audit-api19.py` 审计。
+
+如需使用自定义 Release 签名密钥，可额外配置环境变量：
+- `ANDROID_KEYSTORE_PATH`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+未配置时将自动回退至本机 Debug 签名（仍启用 `isDebuggable = false` 与 R8 优化），方便本地开发者直接构建和覆盖安装。
+
+---
+
+## 仓库结构
+
+```text
+CarPlayLegacy44/
+├── mobile/                 # 启动器 APK 模块（com.carplaylegacy44.app，minSdk 18）
+├── common/                 # 原生 View 首页/设置/诊断、会话托管、自动连接与媒体调度
+├── shared/                 # CarPlay/AirPlay/iAP2 协议引擎 + C/JNI 加速库（liblegacy_fast.so）
+├── jmdns/                  # 定制 JmDNS 3.6.3（修复 Android 4.3/4.4 组播 Socket 顺序）
+├── scripts/                # build.sh 构建封装 & audit-api19.py Dalvik/API 19 审计脚本
+├── docs/                   # 安装指南、实车验证清单、架构文档
+├── LICENSES/               # 上游完整协议文本（GPL-3.0、Apache-2.0）
+├── THIRD_PARTY_NOTICES.md  # 原作者与第三方组件致谢声明
+└── LICENSE                 # GNU AGPL-3.0 协议
+```
+
+---
+
+## 致谢与原作者（Credits & Upstream Authors）
+
+本项目能够稳定运行在十年前的 Android 4.4 车机上，离不开以下开源项目与原作者的长期耕耘。本项目保留了完整的 Git 提交历史、版权声明与开源协议，特此郑重致谢：
+
+1. **[CarLink](https://github.com/F-e-n-y-x/CarLink)** — 原作者 **[F-e-n-y-x](https://github.com/F-e-n-y-x)** 及所有贡献者（AGPL-3.0）
+   - 本项目的直接 Fork 上游，奠定了 Legacy API 19 架构、原生 View 界面、自动连接策略、连接自检、API 19 冒烟测试与 APK Dalvik 审计体系。
+2. **[DiPlay](https://github.com/shihabal3amri/DiPlay)** — 原作者 **[shihabal3amri](https://github.com/shihabal3amri)** 及所有贡献者（GPL-3.0）
+   - 提供了核心无线/有线 CarPlay、AirPlay、iAP2、蓝牙引导、热点管理及音视频管线引擎。
+3. **[xcertplay](https://github.com/shilapi/xcertplay)** — 原作者 **[shilapi](https://github.com/shilapi)**（GPL-3.0）
+   - 最初的开源 CarPlay 协议实现与核心代码基石。
+4. **[JmDNS](https://github.com/jmdns/jmdns)**（Apache-2.0）、**[Concentus](https://github.com/lostromb/concentus)**（BSD-3-Clause）、**[Bouncy Castle](https://github.com/bcgit/bc-java)**（MIT）
+   - 分别提供了 mDNS 服务发现、Android 4.4 软件 Opus 解码与现代配对加密原语。
+
+完整的版权与许可清单请见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+---
+
+## 免责声明
+
+- 本项目为非官方、未经 Apple 认证的开源实验性软件，与 Apple Inc. 或任何汽车厂商无关联。
+- CarPlay、iPhone 为 Apple Inc. 的注册商标。
+- 请务必在**停车安全状态**下安装、配置和调试本软件，行车过程中请严格遵守当地交通法规，安全驾驶责任由驾驶者自行承担。
+
+---
+
+## 开源协议
+
+本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](LICENSE)。
+上游组件分别保留其原始开源协议，详见 [LICENSES/](LICENSES/) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

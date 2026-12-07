@@ -1,31 +1,28 @@
-# CarLink
+# CarPlayLegacy44
 
-One Android app for car head units and tablets: an iPhone gets CarPlay (DiPlay engine,
-`vendor/diplay`), an Android phone gets Android Auto (DiAuto engine, `vendor/diauto`, `:aa`
-process), over USB or wirelessly.
+Standalone open-source wireless CarPlay receiver for Android 4.3 / 4.4+ (API 18/19, Dalvik, `armeabi-v7a`) head units.
+Forked from [F-e-n-y-x/CarLink](https://github.com/F-e-n-y-x/CarLink) (built on [DiPlay](https://github.com/shihabal3amri/DiPlay) and [xcertplay](https://github.com/shilapi/xcertplay)).
 
-Before any work here, load the `carlink-dev` skill (`.claude/skills/carlink-dev/SKILL.md`): it has
-the architecture, the build and test loop (`.claude/skills/carlink-dev/scripts/dev.sh`), the vendor
-rules and the commit rules. Use `carlink-device` for anything tested on the user's tablet.
+## Modules
 
-## The engines' own agent files do not apply
+- `:mobile` — Launcher APK (`com.carplaylegacy44.app`, `minSdk = 18`).
+- `:common` — Native-View UI (`LegacyHomeActivity`, `LegacySettingsActivity`), `CarPlayHostActivity`, session service, auto-connect, diagnostic export.
+- `:shared` — CarPlay/AirPlay/iAP2 protocol engine + `ndkBuild` JNI (`APP_PLATFORM=android-18`, NDK `23.2.8568313`).
+- `:jmdns` — Vendored JmDNS 3.6.3 with Android 4.3/4.4 multicast socket ordering fixes.
 
-`vendor/diplay/CLAUDE.md` and `vendor/diplay/AGENTS.md` are upstream DiPlay's instructions for the
-standalone DiPlay app. In CarLink they are reference only. Where they differ, CarLink's rules win:
+## Build & Verify
 
-- Do not add settings to `DiPlayActivity` or any engine settings screen; the driver never sees
-  them. Settings live in CarLink's UI (`app/.../ui/settings`) and reach the engines through
-  `UnifiedSettings` and `CarPlaySettings`.
-- CarLink ships English only. New CarLink strings go in `values/` with the `carlink_` prefix; do
-  not add translations.
-- Change engine code only through small `// CarLink` hooks, each with a row in
-  `docs/VENDOR_CHANGES.md`. Update an engine with the upstream-diff procedure in that file, never
-  with `git subtree pull`.
-- Build and test with `dev.sh build` and `dev.sh test`, not DiPlay's CI command.
+```sh
+sh scripts/build.sh test     # Unit tests (:shared + :common)
+sh scripts/build.sh api19    # API 19 Robolectric 4.12.2 smoke test (JDK 17)
+sh scripts/build.sh debug    # Source-only debug APK (no MFi credentials)
+sh scripts/build.sh audit mobile/build/outputs/apk/debug/mobile-debug.apk
+DIPLAY_AUTH_ASSETS_DIR=/path/to/private sh scripts/build.sh release
+```
 
-## Facts that are easy to get wrong
+## Non-Negotiable Rules
 
-- Connection changes (USB, Bluetooth, Wi-Fi Direct, hotspot, same Wi-Fi) are not done until they
-  are verified on a real device; the emulator cannot test them. Say plainly when that was not done.
-- The CarPlay authentication files are never committed (`~/.carlink-private/`).
-- File modes are noise on this drive: `git config core.fileMode false` hides the 644→755 changes.
+- **API 18/19 safety**: No Compose; guard all post-API-19 calls with `Build.VERSION.SDK_INT`; keep release APK single-DEX (`dex 035`, `<= 65,536` method refs) and `armeabi-v7a` linked against `android-18`.
+- **Never commit secrets**: `.private/`, `*.pk8`, `*.p7b`, `*.jks`, `*.keystore`, `/dist/` must remain untracked.
+- **Preserve attribution**: Retain upstream notices in `THIRD_PARTY_NOTICES.md`, `LICENSE`, and `LICENSES/`.
+- **Real-device honesty**: JVM/Robolectric tests do not replace real Android 4.4 head-unit testing (Bluetooth, hotspot, Dalvik `dexopt`, hardware video decode).

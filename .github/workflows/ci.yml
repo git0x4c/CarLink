@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - spike/legacy-api19
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-api19:
+    name: Unit Tests, API 19 Smoke & Debug APK Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (API 19 Robolectric toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up JDK 21 (Gradle daemon)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK & NDK r23c (APP_PLATFORM=android-18)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >
+            platforms;android-19
+            platforms;android-37
+            ndk;23.2.8568313
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run JVM unit tests (:shared + :common)
+        run: sh scripts/build.sh test
+
+      - name: Run Android 4.4 (API 19) Robolectric smoke test
+        run: sh scripts/build.sh api19
+
+      - name: Build source-only Debug APK
+        run: sh scripts/build.sh debug
+
+      - name: Audit Debug APK for Dalvik / API 19 compatibility
+        run: sh scripts/build.sh audit mobile/build/outputs/apk/debug/mobile-debug.apk
+
+      - name: Upload source-only Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarPlayLegacy44-debug-apk
+          path: mobile/build/outputs/apk/debug/mobile-debug.apk
+          retention-days: 7

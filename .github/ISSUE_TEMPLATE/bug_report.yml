@@ -1,83 +1,62 @@
-name: Bug report
-description: CarLink does not connect, drops, shows something wrong or crashes.
+name: Bug Report / 问题反馈
+description: Report a connection issue, audio stutter, crash, or Android 4.3/4.4 compatibility bug.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. First check [Troubleshooting](https://github.com/F-e-n-y-x/CarLink/blob/main/docs/TROUBLESHOOTING.md): Home's message is usually explained there.
-        **Do not post Wi-Fi or hotspot passwords.** Security problems go to [SECURITY.md](https://github.com/F-e-n-y-x/CarLink/blob/main/SECURITY.md), not here.
+        感谢反馈！提交前请先查看 [安装指南](https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/INSTALL-4.4.2.md) 与 [实车验证清单](https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/CAR-TEST.md)。
+        **请勿在 Issue 中粘贴 Wi-Fi/热点密码或任何 MFi 证书/私钥。**
   - type: input
     id: version
     attributes:
-      label: CarLink version
-      description: Settings › About. Say if it is not the official release APK.
-      placeholder: "1.0.0"
+      label: CarPlayLegacy44 版本 (Version)
+      description: 设置 → 关于 中的版本号或提交哈希
+      placeholder: "0.1.7"
     validations:
       required: true
   - type: input
-    id: screen
+    id: head_unit
     attributes:
-      label: Screen (head unit or tablet) and its Android version
-      placeholder: "Redmi Pad Pro 5G, Android 16 / generic 10-inch head unit (UIS7862), Android 12"
+      label: 车机型号与 Android 版本 (Head Unit & Android Version)
+      placeholder: "2019 帝豪 GL / GKUI / Android 4.4.2 (API 19)"
     validations:
       required: true
   - type: input
-    id: phone
+    id: iphone
     attributes:
-      label: Phone and its iOS or Android version
-      placeholder: "iPhone 13, iOS 26.5 / Samsung Galaxy S25 Ultra, Android 16"
+      label: iPhone 型号与 iOS 版本 (iPhone & iOS Version)
+      placeholder: "iPhone 15 / iOS 18.x"
     validations:
       required: true
-  # Text inputs, not dropdowns: CarLink's in-app report fills them from the failed session, and
-  # dropdowns arrived contradicting it (#74, #75, #78-#80).
-  - type: input
-    id: projection
+  - type: dropdown
+    id: hotspot_mode
     attributes:
-      label: CarPlay or Android Auto
-      description: "CarPlay, Android Auto, Both, or Neither (CarLink's own screens)"
-      placeholder: "Android Auto"
+      label: 热点方式 (Hotspot Mode)
+      options:
+        - 车机原厂热点 (Car Hotspot)
+        - 本地直连 (Wi-Fi Direct / P2P)
+        - 不确定 (Not sure)
     validations:
       required: true
-  - type: input
-    id: connection
+  - type: dropdown
+    id: audio_mode
     attributes:
-      label: Connection type
-      description: "USB cable; Wireless, Wi-Fi Direct (Automatic); Wireless, car hotspot; Wireless, same Wi-Fi network; Wireless, head unit server (Android Auto); or Not sure"
-      placeholder: "USB cable"
-    validations:
-      required: true
-  - type: input
-    id: car_brand
-    attributes:
-      label: Car brand chosen in CarLink
-      description: Settings › Car › Car brand. Only BYD changes CarLink's behaviour.
-      placeholder: "Other / Generic"
-  - type: textarea
-    id: what_happened
-    attributes:
-      label: What happened
-      description: What you did, what you expected, and what happened instead. Quote Home's message if there was one.
+      label: 音频模式 (Audio Mode)
+      options:
+        - 软件播放 CarPlay 音频 (Default)
+        - 声音走车机蓝牙（仅画面与触控）(Car Bluetooth Audio)
     validations:
       required: true
   - type: textarea
-    id: steps
+    id: description
     attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Open CarLink
-        2. Plug in the iPhone
-        3. ...
+      label: 现象描述与复现步骤 (What Happened & Steps to Reproduce)
+      description: 请描述卡在哪一步、首页自检显示什么、是否能自动恢复。
+    validations:
+      required: true
   - type: textarea
-    id: log
+    id: diagnostics
     attributes:
-      label: Connection log
-      # No `render:` on purpose: CarLink's Report on GitHub button prefills this field with its own
-      # ```text fence (app/.../diagnostics/GitHubIssueReport.kt), and `render` would stop people from
-      # dragging the Share log file in here.
-      description: Reproduce the problem, then Settings › General › Diagnostics › **Share log**. Drag the file here (or paste it). **Report on GitHub** in CarLink fills in an excerpt; attach the full file too if you can. Addresses and passwords are hidden; look through it before posting.
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: Screenshots or photos
-      description: Optional. Drag images here.
+      label: 诊断报告 (Diagnostic Report)
+      description: 推荐在 设置 → 诊断 → 导出诊断报告 后，将脱敏后的 `CarPlayLegacy44-report-*.txt` 粘贴或拖入此处。

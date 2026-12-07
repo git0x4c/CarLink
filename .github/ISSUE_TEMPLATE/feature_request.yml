@@ -1,43 +1,26 @@
-name: Feature request
-description: Suggest an improvement or a new feature for CarLink.
+name: Feature Request / 功能建议
+description: Suggest an improvement for CarPlayLegacy44 on Android 4.3 / 4.4 head units.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        CarLink aims to be plug-and-play for beginners with every engine setting available under **Show advanced**. Please check that the feature is not already there, and search existing issues first.
+        CarPlayLegacy44 专注于 Android 4.3 / 4.4（API 18/19）老车机上的无线 CarPlay 稳定性与流畅度。欢迎提出针对老车机体验的改进建议！
   - type: textarea
     id: problem
     attributes:
-      label: What problem would this solve?
-      description: Describe the situation in the car, not only the solution.
+      label: 希望解决什么问题 (Problem)
+      description: 请描述你在实车使用中的场景与痛点。
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: What you would like CarLink to do
+      label: 建议方案 (Proposed Solution)
     validations:
       required: true
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      options:
-        - CarPlay
-        - Android Auto
-        - Connecting (USB, Bluetooth, Wi-Fi)
-        - Home, Settings or other CarLink screens
-        - Floating switcher
-        - Updates
-        - Other
   - type: input
-    id: setup
+    id: hardware
     attributes:
-      label: Your screen and phone
-      description: Optional, if it matters for the request.
-      placeholder: "10-inch head unit, Android 12; iPhone 15"
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives you have tried
+      label: 你的车机与手机环境 (Head Unit & iPhone)
+      placeholder: "Android 4.4.2 车机 (armeabi-v7a) + iPhone 15"
