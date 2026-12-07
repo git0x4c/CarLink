@@ -32,6 +32,7 @@ class LegacySettingsActivity : Activity() {
     private lateinit var fpsValue: TextView
     private lateinit var bufferValue: TextView
     private lateinit var hevcSwitch: Switch
+    private lateinit var carBluetoothAudioSwitch: Switch
     private var geelyRoutingSwitch: Switch? = null
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlink-legacy-settings").apply { isDaemon = true }
@@ -105,6 +106,17 @@ class LegacySettingsActivity : Activity() {
         }
 
         section(root, "音频")
+        carBluetoothAudioSwitch = toggleRow(root, "声音走车机蓝牙（仅画面与触控）") { checked ->
+            AirPlayPersistence.saveCarBluetoothAudio(this, checked)
+        }
+        root.addView(
+            text(
+                "开启后软件不接管 CarPlay 音频，音乐、导航和通话改走 iPhone 与车机的蓝牙连接（请保持蓝牙已配对并将车机音源切至蓝牙），" +
+                    "可显著降低车机 CPU/网络负担并减少音频卡顿。若声音改从手机扬声器发出，请关闭此开关。",
+                13, MUTED,
+            ),
+            marginTop(4),
+        )
         bufferValue = valueRow(root, "音乐缓冲") {
             val presets = MediaAudioBuffer.presets
             val labels = presets.map { if (it == MediaAudioBuffer.DEFAULT_MILLIS) "$it ms（默认）" else "$it ms" }
@@ -235,6 +247,7 @@ class LegacySettingsActivity : Activity() {
         fpsValue.text = if (AirPlayPersistence.loadFps(this) == 60) "60 fps" else "30 fps"
         bufferValue.text = AirPlayPersistence.loadMediaBufferMillis(this).toString() + " ms"
         hevcSwitch.isChecked = AirPlayPersistence.loadHevcEnabled(this)
+        carBluetoothAudioSwitch.isChecked = AirPlayPersistence.loadCarBluetoothAudio(this)
         geelyRoutingSwitch?.isChecked = AirPlayPersistence.loadGeelyAudioRouting(this)
     }
 

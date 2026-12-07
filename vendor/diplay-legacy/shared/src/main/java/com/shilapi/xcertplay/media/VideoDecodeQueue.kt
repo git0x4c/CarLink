@@ -7,7 +7,9 @@ import java.util.concurrent.TimeUnit
 
 internal sealed interface VideoJob {
     data class Config(val codec: VideoCodec, val codecData: ByteArray) : VideoJob
-    data class Frame(val nalus: ByteArray, val receivedNs: Long = System.nanoTime()) : VideoJob
+    data class Frame(val nalus: ByteArray, val receivedNs: Long = System.nanoTime()) : VideoJob {
+        @JvmField internal var queueEpoch: Long = 0L
+    }
     data class SurfaceChanged(val surface: Surface?) : VideoJob
     data object Resync : VideoJob
 }
@@ -29,16 +31,21 @@ internal class VideoDecodeQueue(
     private val maxBytes: Int = 8 * 1024 * 1024,
 ) {
     private val jobs = LinkedBlockingQueue<VideoJob>()
+    private var queuedFrames = 0
+    private var queuedBytes = 0L
+    private var discardEpoch = 0L
 
     @Synchronized fun offer(job: VideoJob) {
         if (job is VideoJob.Frame) {
-            val frames = jobs.filterIsInstance<VideoJob.Frame>()
-            if (frames.size >= maxFrames || frames.sumOf { it.nalus.size.toLong() } + job.nalus.size > maxBytes) {
+            if (queuedFrames >= maxFrames || queuedBytes + job.nalus.size > maxBytes) {
                 discardFrames()
                 jobs.offer(VideoJob.Resync)
             }
             // A single oversized frame is also a lost reference chain.
             if (job.nalus.size > maxBytes) return
+            job.queueEpoch = discardEpoch
+            queuedFrames++
+            queuedBytes += job.nalus.size
         }
         jobs.offer(job)
     }
@@ -52,9 +59,23 @@ internal class VideoDecodeQueue(
                 else -> Unit
             }
         }
+        discardEpoch++
+        queuedFrames = 0
+        queuedBytes = 0L
     }
 
-    fun poll(timeoutMillis: Long): VideoJob? = jobs.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+    fun poll(timeoutMillis: Long): VideoJob? {
+        val job = jobs.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+        if (job is VideoJob.Frame) {
+            synchronized(this) {
+                if (job.queueEpoch == discardEpoch) {
+                    if (queuedFrames > 0) queuedFrames--
+                    queuedBytes = (queuedBytes - job.nalus.size).coerceAtLeast(0L)
+                }
+            }
+        }
+        return job
+    }
 }
 
 /** Drain output while waiting for input: full output buffers can otherwise starve input forever. */

@@ -246,7 +246,9 @@ class LegacyHomeActivity : Activity() {
     /** Cheap main-thread paint; every Binder read happens on the worker in [readSnapshot]. */
     private fun refreshStatus() {
         if (isFinishing) return
+        CarPlayBackgroundSession.pruneIfClosed()
         val session = CarPlayBackgroundSession.hasSession()
+        val connected = CarPlayBackgroundSession.active
         if (session) {
             attempts = 0
             lastAttemptAt = 0L
@@ -255,7 +257,13 @@ class LegacyHomeActivity : Activity() {
         val phone = DiPlayPreferences.phoneAddress(this)
         val phoneName = DiPlayPreferences.phoneName(this)
         statusView.text = buildString {
-            append(if (session) "CarPlay 会话进行中" else "未连接")
+            append(
+                when {
+                    connected -> "CarPlay 已连接"
+                    session -> "CarPlay 正在连接…"
+                    else -> "未连接"
+                },
+            )
             append("\n蓝牙 ").append(
                 when (current?.bluetoothOn) {
                     true -> "已开启"
@@ -278,8 +286,11 @@ class LegacyHomeActivity : Activity() {
         applyReadiness(current?.readiness)
         val manualHotspot = AirPlayPersistence.loadWirelessHotspotMode(this) == WirelessHotspotMode.MANUAL
         hotspotRow?.visibility = if (manualHotspot) View.VISIBLE else View.GONE
-        connectButton.isEnabled = !session
+        connectButton.text = if (session) "打开 CarPlay" else "连接 CarPlay"
+        connectButton.isEnabled = session || authReady
+        connectButton.alpha = if (connectButton.isEnabled) 1f else 0.45f
         disconnectButton.isEnabled = session
+        disconnectButton.alpha = if (session) 1f else 0.45f
         autoConnectSwitch.isChecked = DiPlayPreferences.autoConnect(this)
         autoHotspotSwitch.isChecked = DiPlayPreferences.autoStartHotspot(this)
         bootSwitch.isChecked = AirPlayPersistence.loadAutoStartOnBoot(this)
@@ -463,6 +474,11 @@ class LegacyHomeActivity : Activity() {
     }
 
     private fun connect() {
+        CarPlayBackgroundSession.pruneIfClosed()
+        if (CarPlayBackgroundSession.hasSession()) {
+            openProjectionNow(reuseExisting = true)
+            return
+        }
         if (DiPlayPreferences.phoneAddress(this) == null) {
             toast("请先选择已配对的 iPhone")
             choosePhone()
@@ -490,22 +506,23 @@ class LegacyHomeActivity : Activity() {
                 }
                 handler.post {
                     if (isFinishing) return@post
-                    if (ready) openProjectionNow()
+                    if (ready) openProjectionNow(reuseExisting = false)
                     else toast("无法自动打开车机热点，请手动开启后再点连接")
                 }
             }
             return
         }
-        openProjectionNow()
+        openProjectionNow(reuseExisting = false)
     }
 
-    private fun openProjectionNow() {
-        AirPlayPersistence.saveWirelessEnabled(this, true)
-        startActivity(
-            Intent(this, CarPlayHostActivity::class.java)
-                .putExtra(EXTRA_TRANSPORT_WIRELESS, true)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-        )
+    private fun openProjectionNow(reuseExisting: Boolean = false) {
+        val intent = Intent(this, CarPlayHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (!reuseExisting) {
+            AirPlayPersistence.saveWirelessEnabled(this, true)
+            intent.putExtra(EXTRA_TRANSPORT_WIRELESS, true)
+        }
+        startActivity(intent)
     }
 
     private fun disconnect() {

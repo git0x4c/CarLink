@@ -91,8 +91,10 @@ internal object LegacyDiagnosticExport {
             )
             appendLine(
                 "Audio: bufferMs=${AirPlayPersistence.loadMediaBufferMillis(context)} " +
+                    "carBluetoothAudio=${AirPlayPersistence.loadCarBluetoothAudio(context)} " +
                     "geelyRouting=${AirPlayPersistence.loadGeelyAudioRouting(context)}",
             )
+            appendLine("Crypto: chacha=${com.shilapi.xcertplay.airplay.AirPlayCrypto.chachaImplementation}")
             appendLine("MFi target: ${mfiTargetName(AirPlayPersistence.loadMfiTarget(context))}; authentication ready: $authentication")
             appendLine()
             appendLine(AutoConnectSelfCheck.report(context))

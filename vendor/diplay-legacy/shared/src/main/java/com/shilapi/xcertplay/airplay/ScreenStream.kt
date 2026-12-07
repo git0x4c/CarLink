@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.airplay
 
 import android.util.Log
+import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.InputStream
 import java.net.InetAddress
@@ -55,6 +56,13 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
     private fun accept(bound: ServerSocket) {
         try {
             val accepted = bound.accept()
+            accepted.tcpNoDelay = true
+            runCatching {
+                if (accepted.receiveBufferSize < VIDEO_RECEIVE_BUFFER_BYTES) {
+                    accepted.receiveBufferSize = VIDEO_RECEIVE_BUFFER_BYTES
+                }
+            }
+            com.shilapi.xcertplay.network.TcpLiveness.configure(accepted, onDiagnostic)
             socket = accepted
             run(accepted)
         } catch (error: Exception) {
@@ -63,13 +71,15 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
     }
 
     private fun run(sock: Socket) {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
         var failure: Throwable? = null
         val stats = StreamReceiveStats("video", onDiagnostic)
+        val header = ByteArray(HEADER_LEN)
         try {
-            val input = sock.getInputStream()
+            val input = BufferedInputStream(sock.getInputStream(), INPUT_STREAM_BUFFER_BYTES)
             while (!closed.get()) {
                 stats.reading()
-                val header = readFully(input, HEADER_LEN) ?: break
+                if (!readFullyInto(input, header, HEADER_LEN)) break
                 val bodySize = readU32Le(header, 0)
                 if (bodySize > MAX_BODY) break
                 val body = readFully(input, bodySize) ?: break
@@ -100,7 +110,7 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
                     Log.i(
                         TAG,
                         "video first decrypted frame sealed=${body.size} plain=${payload.size} " +
-                        "head=${payload.hexPrefix(16)}",
+                            "head=${payload.hexPrefix(16)} chacha=${AirPlayCrypto.chachaImplementation}",
                     )
                 }
                 listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
@@ -117,13 +127,17 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
     private fun readFully(input: InputStream, length: Int): ByteArray? {
         if (length < 0) return null
         val output = ByteArray(length)
+        return if (readFullyInto(input, output, length)) output else null
+    }
+
+    private fun readFullyInto(input: InputStream, output: ByteArray, length: Int): Boolean {
         var offset = 0
         while (offset < length) {
             val read = input.read(output, offset, length - offset)
-            if (read < 0) return null
+            if (read < 0) return false
             offset += read
         }
-        return output
+        return true
     }
 
     private companion object {
@@ -133,11 +147,13 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         const val OP_VIDEO_FRAME = 0
         const val OP_VIDEO_CONFIG = 1
         const val MAX_BODY = 8 * 1024 * 1024
+        const val VIDEO_RECEIVE_BUFFER_BYTES = 512 * 1024
+        const val INPUT_STREAM_BUFFER_BYTES = 64 * 1024
     }
 }
 
 private fun ByteArray.hexPrefix(length: Int): String =
-    take(length).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    copyOf(minOf(size, length)).toHexString()
 
 /** Extracts the avcC/hvcC codec-data record from a VideoConfig payload. */
 object ScreenCodec {

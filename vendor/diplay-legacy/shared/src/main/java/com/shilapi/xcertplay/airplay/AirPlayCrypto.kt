@@ -1,6 +1,8 @@
 package com.shilapi.xcertplay.airplay
 
+import com.shilapi.xcertplay.compat.LegacyNative
 import org.bouncycastle.crypto.Digest
+import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.digests.SHA512Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.modes.ChaCha20Poly1305
@@ -14,12 +16,20 @@ import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.security.SecureRandom
 
-/** BouncyCastle-backed primitives for the CarPlay pairing and control channel. */
+/** Native-first (RFC 8439 C) with BouncyCastle fallback primitives for CarPlay. */
 object AirPlayCrypto {
     private const val MAC_BITS = 128
+    private const val TAG_SIZE = 16
     private const val NONCE_SIZE = 12
     private const val LABEL_SIZE = 8
     private val random = SecureRandom()
+    // Reuse BouncyCastle cipher instances per thread when native JNI is absent (e.g. JVM tests).
+    private val bcCipher = object : ThreadLocal<ChaCha20Poly1305>() {
+        override fun initialValue(): ChaCha20Poly1305 = ChaCha20Poly1305()
+    }
+
+    val chachaImplementation: String
+        get() = if (LegacyNative.isAvailable()) "LegacyNative-C" else "BouncyCastle"
 
     data class X25519KeyPair(val privateKey: ByteArray, val publicKey: ByteArray)
     data class Ed25519KeyPair(val privateKey: ByteArray, val publicKey: ByteArray)
@@ -79,7 +89,14 @@ object AirPlayCrypto {
         plaintext: ByteArray,
         aad: ByteArray = ByteArray(0),
     ): ByteArray {
-        val cipher = ChaCha20Poly1305()
+        if (LegacyNative.isAvailable() && key.size == 32 && nonce.size == NONCE_SIZE) {
+            val output = ByteArray(plaintext.size + TAG_SIZE)
+            val rc = LegacyNative.chacha20Poly1305Seal(
+                key, nonce, plaintext, 0, plaintext.size, aad, 0, aad.size, output, 0,
+            )
+            if (rc == 0) return output
+        }
+        val cipher = bcCipher.get()!!
         cipher.init(true, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
         val output = ByteArray(cipher.getOutputSize(plaintext.size))
         val length = cipher.processBytes(plaintext, 0, plaintext.size, output, 0)
@@ -92,14 +109,50 @@ object AirPlayCrypto {
         nonce: ByteArray,
         ciphertextAndTag: ByteArray,
         aad: ByteArray = ByteArray(0),
+    ): ByteArray = chachaOpenSlice(
+        key = key,
+        nonce = nonce,
+        ciphertextAndTag = ciphertextAndTag,
+        ctOffset = 0,
+        ctLength = ciphertextAndTag.size,
+        aad = aad,
+        aadOffset = 0,
+        aadLength = aad.size,
+    )
+
+    /**
+     * Zero-slice-copy ChaCha20-Poly1305 decryption, writing directly into [output] at [outputOffset]
+     * when supplied (otherwise allocating a fresh array of `ctLength - 16`).
+     */
+    fun chachaOpenSlice(
+        key: ByteArray,
+        nonce: ByteArray,
+        ciphertextAndTag: ByteArray,
+        ctOffset: Int,
+        ctLength: Int,
+        aad: ByteArray,
+        aadOffset: Int,
+        aadLength: Int,
+        output: ByteArray? = null,
+        outputOffset: Int = 0,
     ): ByteArray {
-        val cipher = ChaCha20Poly1305()
-        cipher.init(false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
-        val output = ByteArray(cipher.getOutputSize(ciphertextAndTag.size))
-        val processed = cipher.processBytes(ciphertextAndTag, 0, ciphertextAndTag.size, output, 0)
-        val finalized = cipher.doFinal(output, processed)
-        val outputLength = processed + finalized
-        return if (outputLength == output.size) output else output.copyOf(outputLength)
+        if (ctLength < TAG_SIZE) throw InvalidCipherTextException("data too short")
+        val ptLen = ctLength - TAG_SIZE
+        if (LegacyNative.isAvailable() && key.size == 32 && nonce.size == NONCE_SIZE) {
+            val dest = output ?: ByteArray(ptLen)
+            val rc = LegacyNative.chacha20Poly1305Open(
+                key, nonce, ciphertextAndTag, ctOffset, ctLength, aad, aadOffset, aadLength, dest, outputOffset,
+            )
+            if (rc == 0) return dest
+            if (rc == -1) throw InvalidCipherTextException("mac check in ChaCha20Poly1305 failed")
+        }
+        val cipher = bcCipher.get()!!
+        val aadSlice = if (aadOffset == 0 && aadLength == aad.size) aad else aad.copyOfRange(aadOffset, aadOffset + aadLength)
+        cipher.init(false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aadSlice))
+        val dest = output ?: ByteArray(ptLen)
+        val processed = cipher.processBytes(ciphertextAndTag, ctOffset, ctLength, dest, outputOffset)
+        cipher.doFinal(dest, outputOffset + processed)
+        return dest
     }
 
     /** 12-byte nonce: four zero bytes followed by an eight-byte little-endian counter. */

@@ -613,6 +613,10 @@ private class VideoDecoder(
     private val queue = VideoDecodeQueue()
     @Volatile private var running = true
     @Volatile private var decoder: MediaCodec? = null
+    private var cachedInputBuffers: Array<ByteBuffer>? = null
+    private var cachedOutputBuffers: Array<ByteBuffer>? = null
+    private val outputBufferInfo = MediaCodec.BufferInfo()
+    private var framesInFlight = 0
     private var outputSurface: Surface? = surface
     private var lastConfig: VideoJob.Config? = null
     private var renderedFrameLogged = false
@@ -643,9 +647,11 @@ private class VideoDecoder(
     }
 
     private fun run() {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
         try {
             while (running) {
-                val job = queue.poll(5)
+                val pollMs = if (framesInFlight > 0) POLL_ACTIVE_MILLIS else POLL_IDLE_MILLIS
+                val job = queue.poll(pollMs)
                 try {
                     when (job) {
                         is VideoJob.Config -> configureDecoder(job)
@@ -724,6 +730,16 @@ private class VideoDecoder(
             report("decoder configuration failed mime=$mime size=${width}x$height")
         }
         decoder = next
+        if (next != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            @Suppress("DEPRECATION")
+            cachedInputBuffers = next.inputBuffers
+            @Suppress("DEPRECATION")
+            cachedOutputBuffers = next.outputBuffers
+        } else {
+            cachedInputBuffers = null
+            cachedOutputBuffers = null
+        }
+        framesInFlight = 0
         renderedFrameLogged = false
         submittedFrameLogged = false
         if (next != null) {
@@ -822,6 +838,12 @@ private class VideoDecoder(
         }
         releaseDecoder()
         lastConfig?.let(::configureDecoder)
+        // Re-attaching a Surface (e.g. returning to CarPlay on API 19 SurfaceView) needs an
+        // immediate IDR frame so the screen resumes right away without waiting for the 1s throttle.
+        if (lastConfig != null) {
+            lastKeyFrameRequestNs = 0L
+            requestKeyFrameIfDue()
+        }
     }
 
     private fun feed(nalus: ByteArray) {
@@ -848,11 +870,12 @@ private class VideoDecoder(
             dequeue = { codec.dequeueInputBuffer(INPUT_TIMEOUT_US) },
         )
         if (index < 0) { recover("video decoder input stalled"); return }
-        val input = checkNotNull(inputBufferAt(codec, index)) { "Decoder input buffer unavailable" }
+        val input = checkNotNull(decoderInputBuffer(codec, index)) { "Decoder input buffer unavailable" }
         input.clear()
         if (annexB.size <= input.remaining()) {
             input.put(annexB)
             codec.queueInputBuffer(index, 0, annexB.size, System.nanoTime() / 1000, 0)
+            framesInFlight++
             referenceChain.onQueued()
         } else {
             recover("video frame exceeded codec input capacity")
@@ -860,6 +883,10 @@ private class VideoDecoder(
         }
         drainOutput(codec)
     }
+
+    private fun decoderInputBuffer(codec: MediaCodec, index: Int): ByteBuffer? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) codec.getInputBuffer(index)
+        else cachedInputBuffers?.getOrNull(index) ?: inputBufferAt(codec, index)
 
     private fun recover(reason: String) {
         Log.w(TAG, "Video recovery: $reason; waiting for keyframe")
@@ -879,16 +906,22 @@ private class VideoDecoder(
     }
 
     private fun drainOutput(codec: MediaCodec) {
-        val info = MediaCodec.BufferInfo()
+        val info = outputBufferInfo
         while (running) {
             val index = codec.dequeueOutputBuffer(info, 0)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> logOutputFormat(codec.outputFormat)
-                index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+                index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+                        @Suppress("DEPRECATION")
+                        cachedOutputBuffers = codec.outputBuffers
+                    }
+                }
                 index >= 0 -> {
                     val render = outputSurface != null
                     codec.releaseOutputBuffer(index, render)
+                    if (framesInFlight > 0) framesInFlight--
                     if (render) stats.onRendered()
                     if (render && !renderedFrameLogged) {
                         renderedFrameLogged = true
@@ -926,6 +959,9 @@ private class VideoDecoder(
     private fun releaseDecoder() {
         val codec = decoder
         decoder = null
+        cachedInputBuffers = null
+        cachedOutputBuffers = null
+        framesInFlight = 0
         if (codec != null) {
             try {
                 codec.stop()
@@ -945,6 +981,8 @@ private class VideoDecoder(
         const val MAX_INPUT_SIZE = 8 * 1024 * 1024
         const val INPUT_TIMEOUT_US = 10_000L
         const val MAX_FRAME_AGE_NS = 250_000_000L
+        const val POLL_ACTIVE_MILLIS = 2L
+        const val POLL_IDLE_MILLIS = 8L
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
     }
 }
@@ -984,6 +1022,9 @@ private class AudioRenderer(
     @Volatile private var running = true
     @Volatile private var started = false
     private var codec: MediaCodec? = null
+    private var cachedAudioInputBuffers: Array<ByteBuffer>? = null
+    private var cachedAudioOutputBuffers: Array<ByteBuffer>? = null
+    private val audioBufferInfo = MediaCodec.BufferInfo()
     private var track: AudioTrack? = null
     private var softwareOpus: SoftwareOpusDecoder? = null
     private var softwareOpusFailures = 0
@@ -1060,6 +1101,7 @@ private class AudioRenderer(
     }
 
     private fun run() {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
         try {
             when (format.codec) {
                 AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -1119,6 +1161,12 @@ private class AudioRenderer(
             MediaCodec.createDecoderByType(mime).also {
                 it.configure(mediaFormat, null, null, 0)
                 it.start()
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+                    @Suppress("DEPRECATION")
+                    cachedAudioInputBuffers = it.inputBuffers
+                    @Suppress("DEPRECATION")
+                    cachedAudioOutputBuffers = it.outputBuffers
+                }
                 report("Audio: decoder selected codec=${format.codec} backend=MediaCodec audioType=${format.audioType}")
                 Log.i(TAG, "audio decoder configured mime=$mime name=${it.name}")
             }
@@ -1420,7 +1468,9 @@ private class AudioRenderer(
             }
             return
         }
-        val input = inputBufferAt(codec, index) ?: return
+        val input = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) codec.getInputBuffer(index)
+        else cachedAudioInputBuffers?.getOrNull(index) ?: inputBufferAt(codec, index)
+        input ?: return
         input.clear()
         if (payload.size <= input.remaining()) {
             input.put(payload)
@@ -1442,13 +1492,18 @@ private class AudioRenderer(
     }
 
     private fun drainCodec(codec: MediaCodec) {
-        val info = MediaCodec.BufferInfo()
+        val info = audioBufferInfo
         while (running) {
             val index = codec.dequeueOutputBuffer(info, 0)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
-                index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+                index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+                        @Suppress("DEPRECATION")
+                        cachedAudioOutputBuffers = codec.outputBuffers
+                    }
+                }
                 index >= 0 -> {
                     val size = info.size
                     if (size > 0) {
@@ -1463,7 +1518,11 @@ private class AudioRenderer(
                         }
                     }
                     if (size > 0) {
-                        val output = outputBufferAt(codec, index)
+                        val output = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            codec.getOutputBuffer(index)
+                        } else {
+                            cachedAudioOutputBuffers?.getOrNull(index) ?: outputBufferAt(codec, index)
+                        }
                         if (output != null) {
                             if (size > pcm.size) pcm = ByteArray(size)
                             output.position(info.offset)

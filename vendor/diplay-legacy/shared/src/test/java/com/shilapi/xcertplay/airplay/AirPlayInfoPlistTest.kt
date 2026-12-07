@@ -230,4 +230,24 @@ class AirPlayInfoPlistTest {
             .toSet()
         assertEquals(setOf(100, 101, 102), types)
     }
+
+    @Test
+    fun disablingAudioOutputOmitsAudioStreamsAndClearsAudioFeatureBits() {
+        val base = AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "366.0",
+            main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+        )
+        val withAudio = AirPlayInfoPlist.build(base)
+        val noAudio = AirPlayInfoPlist.build(base.copy(disableAudioOutput = true))
+
+        assertTrue(withAudio.containsKey("audioFormats"))
+        assertTrue(withAudio.containsKey("audioLatencies"))
+        assertFalse(noAudio.containsKey("audioFormats"))
+        assertFalse(noAudio.containsKey("audioLatencies"))
+        assertTrue((withAudio["features"] as Long) != (noAudio["features"] as Long))
+        assertEquals(AirPlayInfoPlist.features(base.copy(disableAudioOutput = true)), noAudio["features"])
+    }
 }

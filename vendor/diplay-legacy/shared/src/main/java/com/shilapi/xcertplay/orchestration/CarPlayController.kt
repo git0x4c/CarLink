@@ -183,7 +183,16 @@ class CarPlayController(
         },
     )
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor { task ->
+        Thread(
+            {
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
+                task.run()
+            },
+            "carplay-touch",
+        ).apply { isDaemon = true }
+    }
+    private val pendingMoveTouch = AtomicReference<Pair<AirPlaySession, List<AirPlayContact>>?>(null)
     private val tunnelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hostId = UUID.randomUUID().toString().uppercase(Locale.US)
@@ -369,6 +378,10 @@ class CarPlayController(
 
     fun isClosed(): Boolean = closed
 
+    fun currentActiveSession(): AirPlaySession? = if (closed) null else activeSession
+
+    fun lastStatus(): CarPlayStatus? = lastReportedStatus
+
     fun hasActiveAirPlayAttachment(): Boolean = synchronized(lifecycleLock) {
         !closed && vpnService?.isAttached() == true
     }
@@ -411,11 +424,23 @@ class CarPlayController(
         }
     }
 
-    fun sendTouch(contacts: List<AirPlayContact>): Boolean {
+    fun sendTouch(contacts: List<AirPlayContact>, coalescable: Boolean = false): Boolean {
         if (closed) return false
         val session = activeSession ?: return false
         return try {
-            touchExecutor.execute { session.sendTouch(contacts) }
+            if (coalescable) {
+                val hadPending = pendingMoveTouch.getAndSet(session to contacts) != null
+                if (!hadPending) {
+                    touchExecutor.execute {
+                        val latest = pendingMoveTouch.getAndSet(null) ?: return@execute
+                        latest.first.sendTouch(latest.second)
+                    }
+                }
+            } else {
+                // Flush any superseded move before sending a discrete down/up/cancel event.
+                pendingMoveTouch.set(null)
+                touchExecutor.execute { session.sendTouch(contacts) }
+            }
             true
         } catch (_: Exception) {
             false
@@ -1153,7 +1178,7 @@ class CarPlayController(
                             "tunnelReady=${wirelessTunnelReady.get()} " +
                             "wirelessActive=${wirelessActiveReported.get()}",
                     )
-                    if (!wirelessActiveReported.get()) {
+                    if (!wirelessActiveReported.get() && !wirelessConnectionProof.hasRenderedFrame(generation)) {
                         val handoffInProgress = isWirelessHandoffInProgress(
                             handoffRequested = wirelessHandoffRequested.get(),
                             tunnelActive = wirelessTunnelChannel != null,
@@ -1171,7 +1196,7 @@ class CarPlayController(
                     }
                 }
                 Iap2WirelessControlTerminal.TIMED_OUT ->
-                    if (!wirelessActiveReported.get()) {
+                    if (!wirelessActiveReported.get() && !wirelessConnectionProof.hasRenderedFrame(generation) && activeSession == null) {
                         onStatus(CarPlayStatus.ControlEnded)
                     }
             }
@@ -1179,8 +1204,8 @@ class CarPlayController(
             if (closed || generation != wirelessGeneration.get()) {
                 return
             }
-            if (wirelessActiveReported.get() && error !is Error) {
-                debugLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}")
+            if ((wirelessActiveReported.get() || wirelessConnectionProof.hasRenderedFrame(generation) || activeSession != null) && error !is Error) {
+                debugLog("wireless RFCOMM control ended after AirPlay session established: ${error.message}")
             } else {
                 debugLog("wireless bring-up failed", error)
                 closeWirelessStack()
@@ -1353,13 +1378,15 @@ class CarPlayController(
                         }
                         if (wirelessConnectionProof.hasRenderedFrame(generation)) {
                             // Some iPhones/firmware combinations establish video but never
-                            // request the type-130 iAP2 tunnel. Do not tear down a proven live
-                            // CarPlay session just because that optional control channel did not
-                            // arrive; that teardown causes the visible reconnect loop.
+                            // request the type-130 iAP2 tunnel. Mark handoff complete and release
+                            // the Bluetooth bootstrap link so RFCOMM timeout/EOF later cannot
+                            // tear down a live Wi-Fi CarPlay session.
                             debugLog(
                                 "wireless handoff tunnel iAP2 unavailable after first video frame; " +
                                     "preserving the active CarPlay session",
                             )
+                            wirelessActiveReported.set(true)
+                            closeBluetoothBootstrapTransport()
                             onStatus(CarPlayStatus.WirelessActive)
                             return@Thread
                         }

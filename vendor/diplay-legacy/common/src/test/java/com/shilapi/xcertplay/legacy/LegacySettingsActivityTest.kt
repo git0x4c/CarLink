@@ -29,6 +29,7 @@ class LegacySettingsActivityTest {
         val root = (content.getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
         val texts = collectTexts(root)
         assertTrue("settings must list the display scale: $texts", texts.any { it == "分辨率" })
+        assertTrue("settings must list the bluetooth audio toggle: $texts", texts.any { it == "声音走车机蓝牙（仅画面与触控）" })
         assertTrue("settings must list the audio buffer: $texts", texts.any { it == "音乐缓冲" })
         assertTrue(
             "the buffer value must reflect the stored preference: $texts",

@@ -1,6 +1,7 @@
 # Add project specific R8 rules here.
 # JNI calls these classes and one exception constructor by their literal names.
 -keep class com.shilapi.xcertplay.compat.LegacyUsbNative { *; }
+-keep class com.shilapi.xcertplay.compat.LegacyNative { *; }
 -keep class com.shilapi.xcertplay.network.LegacyHotspotNative { *; }
 -keep class com.shilapi.xcertplay.transport.LinuxI2cNative { *; }
 -keep class com.shilapi.xcertplay.transport.LinuxI2cNativeException { *; }
@@ -24,6 +25,7 @@
 -keep,allowobfuscation class com.shilapi.xcertplay.CarPlayMediaCallback { *; }
 -keep,allowobfuscation class com.shilapi.xcertplay.ModernUsage { *; }
 -keep,allowobfuscation class com.shilapi.xcertplay.ModernUsageEvents { *; }
+-keep,allowobfuscation class com.shilapi.xcertplay.network.ModernTcpLiveness { *; }
 
 # Provider services instantiate algorithms by name; retain authentication/crypto.
 -keep class org.bouncycastle.** { *; }
