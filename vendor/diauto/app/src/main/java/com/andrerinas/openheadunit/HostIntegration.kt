@@ -29,6 +29,22 @@ object HostIntegration {
     @JvmStatic
     var mediaSessionTag: String = "HeadunitRevived"
 
+    /** CarLink's short-lived wheel learning window. True consumes the media event. */
+    @Volatile var onLearnMediaButton: ((android.view.KeyEvent) -> Boolean)? = null // CarLink
+
+    /** CarLink: wheel-key broadcast actions the host adds to [com.andrerinas.openheadunit.connection.carkey.CarKeyBroadcastReceiver]'s list (none by default). */
+    @Volatile var extraKeyActions: List<String> = emptyList() // CarLink
+
+    /** CarLink: translates an [extraKeyActions] broadcast into a key code and press (true) or release; null when it carries none. */
+    @Volatile var extraKey: ((android.content.Intent) -> Pair<Int, Boolean>?)? = null // CarLink
+
+    /** CarLink: the Settings.System key of the car's headlight signal and the value that means day (default `car_mode`, 0). */
+    @Volatile var carSignalKey: String = "car_mode" // CarLink
+    @Volatile var carSignalDayValue: Int = 0 // CarLink
+
+    /** CarLink: a key the host keeps (its own controls button); true consumes it, so the phone never gets it. */
+    @Volatile var hostKey: ((android.view.KeyEvent) -> Boolean)? = null // CarLink
+
     /**
      * Sees every engine toast first; returns true when the host handled it (showed its own status
      * or chose to drop it). [forced] marks toasts the engine shows even with toasts turned off.
@@ -156,6 +172,12 @@ object HostIntegration {
         /** CarLink: Self Mode found no head unit server on 127.0.0.1:5277 (Android Auto's developer setting is off). */
         HEAD_UNIT_SERVER_CLOSED,
         /**
+         * CarLink: Android Auto's head unit server (5277) took the connection and then sent nothing:
+         * it is still bound to an earlier one and needs a stop and start in Android Auto's developer
+         * settings. Detail: `endpoint=;count=`.
+         */
+        HEAD_UNIT_SERVER_STUCK,
+        /**
          * CarLink: the projection screen settled in the other orientation from the picture the phone
          * agreed to send (agreed once per session). Detail: `picture=WxH;screen=landscape|portrait`.
          */
@@ -167,6 +189,8 @@ object HostIntegration {
          * channel (`QuickReconnectPolicy`). Detail: `result=started|fallback` (fallback: the full re-arm runs).
          */
         QUICK_RECONNECT,
+        /** CarLink: the phone's ServiceDiscoveryRequest named itself. Detail: `name=;brand=` (URL-encoded). */
+        PHONE_INFO,
     }
 
     /**
@@ -242,13 +266,88 @@ object HostIntegration {
     @JvmStatic
     var automaticDensityDpi: ((deviceDpi: Int, visibleWidthPx: Int, visibleHeightPx: Int) -> Int)? = null
 
+    /**
+     * CarLink: follows each video frame from the phone to the screen (PERF frame lines). Called on
+     * the read, feed and render threads; null = off.
+     */
+    interface VideoTrace {
+        /** A video message arrived; [phoneUs] is the phone's frame time when it carries one, else -1. */
+        fun onMessage(nowNs: Long, flags: Int, bytes: Int, phoneUs: Long)
+        /** A whole frame went to the decoder's input queue, stamped [arrivalNs]. */
+        fun onFrameComplete(arrivalNs: Long)
+        /** The frame stamped [arrivalNs] entered the codec as [ptsUs]. */
+        fun onQueued(arrivalNs: Long, ptsUs: Long)
+        /** [count] decoded frames were released without being shown. */
+        fun onSkipped(count: Int)
+        /** The codec reports the frame [ptsUs] on screen at [systemNs]. */
+        fun onRendered(ptsUs: Long, systemNs: Long)
+    }
+
+    @Volatile
+    @JvmStatic
+    var videoTrace: VideoTrace? = null
+
     /** CarLink: scales each microphone read (16-bit PCM, in place) before it is sent to the phone. */
     @Volatile
     @JvmStatic
     var microphonePcm: ((data: ByteArray, length: Int) -> Unit)? = null
 
+    /**
+     * CarLink: scales played PCM (16-bit, in place) before the track or mixer gets it; [channel] is the
+     * Android Auto channel id (Channel.ID_AUD, ID_AU1, ID_AU2).
+     */
+    @Volatile
+    @JvmStatic
+    var playbackPcm: ((channel: Int, data: ByteArray, length: Int) -> Unit)? = null
+
+    /**
+     * CarLink: the stream type for an audio track about to be built ([channel] is Channel.ID_AUD, ID_AU1 or
+     * ID_AU2; [stream] the engine's own choice). Null, or a null result, keeps the engine's choice. Asked
+     * once per track, so per prompt for the speech channels; car volume groups' routes still win.
+     */
+    @Volatile
+    @JvmStatic
+    var trackStream: ((channel: Int, stream: Int) -> Int?)? = null
+
     /** CarLink: the phone's play state from each media playback status it sends. */
     @Volatile
     @JvmStatic
     var onPhonePlaying: ((Boolean) -> Unit)? = null
+
+    /**
+     * CarLink: the car as an electric vehicle for the phone's EV routing (issue #115). Asked once per
+     * session at service discovery; null (standalone) or a null [VehicleEnergy.discovery] announces
+     * nothing.
+     */
+    @Volatile
+    @JvmStatic
+    var vehicleEnergy: VehicleEnergy? = null
+
+    /** CarLink: see [vehicleEnergy]. */
+    interface VehicleEnergy {
+        /** What to announce in this session's service discovery, or null for no EV. */
+        fun discovery(): EvDiscovery?
+        /**
+         * The phone started sensor [type] (23 energy model, 6 fuel): send its first value now. [send]
+         * goes on this session's transport (false once it ended or the sensor is not started); keep
+         * it for later values of this session. [sensorBatch] is an encoded `SensorBatch`, so the host
+         * needs no protobuf runtime.
+         */
+        fun onSensorStarted(type: Int, send: (type: Int, sensorBatch: ByteArray) -> Boolean)
+    }
+
+    /** CarLink: Android Auto's FuelType and EvConnectorType wire numbers, and the sensors to announce. */
+    class EvDiscovery(val sensorTypes: IntArray, val fuelTypes: IntArray, val connectorTypes: IntArray)
+
+    /**
+     * CarLink: the performance experiments switched on for this session (keys listed in
+     * docs/perf/LEDGER.md). Set by the host before a session starts; the
+     * engine reads it once per session and keeps standalone behaviour for every key it is not given.
+     */
+    @Volatile
+    @JvmStatic
+    var experiments: Set<String> = emptySet()
+
+    // CarLink: the keys the engine reads from [experiments], the same strings as carlink-core's Perf.
+    // Experiment keys go here, in key order.
 }

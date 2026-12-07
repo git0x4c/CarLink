@@ -72,6 +72,7 @@ internal fun noticeText(link: LinkState): String? {
             else -> stringResource(R.string.carlink_notice_retry_plain)
         }
         LinkNoticeKind.NO_PICTURE -> stringResource(R.string.carlink_notice_no_picture)
+        LinkNoticeKind.TURNING_ON_HOTSPOT -> stringResource(R.string.carlink_notice_turning_on_hotspot)
     }
 }
 
@@ -87,7 +88,8 @@ internal fun noticeIcon(link: LinkState): Int {
         LinkRecovery.RESTART_USB, LinkRecovery.REPLUG -> R.drawable.carlink_ic_usb
         LinkRecovery.WAKE_PHONE -> R.drawable.carlink_ic_bluetooth_searching
         LinkRecovery.RETRY, LinkRecovery.TRY_OTHER_PATH -> R.drawable.carlink_ic_refresh
-        null -> if (notice.kind == LinkNoticeKind.NO_PICTURE) R.drawable.carlink_ic_display_settings
+        null -> if (notice.kind == LinkNoticeKind.TURNING_ON_HOTSPOT) R.drawable.carlink_ic_wifi_tethering
+            else if (notice.kind == LinkNoticeKind.NO_PICTURE) R.drawable.carlink_ic_display_settings
             else if (notice.kind == LinkNoticeKind.RETRYING) R.drawable.carlink_ic_refresh else R.drawable.carlink_ic_schedule
     }
 }
@@ -125,18 +127,6 @@ data class PhoneUsual(val millis: Long, val path: WirelessPath?)
 @Composable
 internal fun secondsText(millis: Long): String = stringResource(R.string.carlink_seconds_short,
     if (millis < 10_000) String.format(Locale.ROOT, "%.1f", millis / 1000.0).removeSuffix(".0") else (millis / 1000).toString())
-
-/** "Usually connects in 5 s by Wi-Fi Direct". */
-@Composable
-internal fun usualText(usual: PhoneUsual): String = stringResource(R.string.carlink_home_usual, secondsText(usual.millis),
-    usual.path?.let { path ->
-        stringResource(R.string.carlink_home_usual_by_path, stringResource(when (path) {
-            WirelessPath.WIFI_DIRECT -> R.string.carlink_home_path_direct
-            WirelessPath.CAR_HOTSPOT -> R.string.carlink_home_path_hotspot
-            WirelessPath.SAME_WIFI -> R.string.carlink_home_path_same_wifi
-        }))
-    }
-        ?: stringResource(R.string.carlink_home_usual_by_cable))
 
 /**
  * [phone]'s usual connection from its record, or null until its best path has connected at least

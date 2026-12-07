@@ -26,7 +26,7 @@ interface CarLinkHost {
 
         /**
          * A known phone's Bluetooth connected (address, kind and name are set). The host's main
-         * screen calls `Connection.get(context).onBluetoothPhone(address, kind, name)` once it is
+         * screen calls `Connection.onBluetoothPhone(context, address, kind, name)` once it is
          * in the foreground: Android does not let a background receiver start the engines.
          */
         PHONE,
@@ -90,6 +90,8 @@ object CarLinkCore {
         installed = config
         // Both processes ask for USB access; each times the attaches itself (UsbAttachTimes).
         com.carlink.core.detect.UsbAttachTimes.watch(app)
+        com.carlink.core.settings.CoagentUnit.install(app) // Changan/Coagent units only (#99)
+        ScreenIll.install(app) // units with SETTING_SCREEN_ILL only (#125)
         if (isAndroidAutoProcess(app)) {
             nameCarForPhone(app, config.accessoryName)
             // No sticky or self-restarting engine (DA§10.6.1), no BYD window claim off a BYD
@@ -97,6 +99,8 @@ object CarLinkCore {
             AaEngineHooks.install(app)
         } else {
             EventLog.attachFile(java.io.File(app.filesDir, "logs"))
+            // Did the stereo's system die under the last Wi-Fi Direct session (WifiDirectCrashGuard)?
+            WifiDirectCrashGuard.checkAfterStart(app)
             // Before Home's automatic start reads a phone's type: old guessed types go (KnownPhones).
             val paths = PathMemory(app)
             com.carlink.core.detect.KnownPhones(app).dropUnprovenAndroid { paths.lastWorking(com.carlink.core.core.Engine.ANDROID_AUTO, it) != null }
@@ -109,6 +113,7 @@ object CarLinkCore {
             CarPlayAdapter.install(app, Connection.vehicleProfile(app))
             CarPlayWaitingView.register(config.waitingView)
             UsbWatcher.get(app).start()
+            HeadUnitSignals.install(app)
             app.registerComponentCallbacks(MemoryTrimmer)
             deferStartupWork(app)
         }

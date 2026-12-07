@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.KeyEvent
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.HostIntegration
+import com.andrerinas.openheadunit.aap.protocol.Channel
 import com.andrerinas.openheadunit.connection.CommManager.ConnectionState
 import com.carlink.core.connection.ResumeMusic
 import com.carlink.core.settings.AudioLevels
@@ -39,9 +40,11 @@ object AaEngineHooks {
         if (installed) return
         installed = true
         val app = context.applicationContext
+        com.carlink.core.settings.WheelMediaLearning.installAndroidAuto(app)
         HostIntegration.stickyService = false
         HostIntegration.restartOnTaskRemoved = false
         HostIntegration.claimHiddenBottomStrip = false
+        HostIntegration.vehicleEnergy = AaVehicleEnergy // EV routing, issue #115
         refreshScreen(app)
         if (HostIntegration.turningScreen) Thread({ highResDecoder(app) }, "carlink-aa-decoder-probe").start()
         val prefs = app.getSharedPreferences(com.andrerinas.openheadunit.utils.Settings.PREFS_NAME, Context.MODE_PRIVATE)
@@ -61,6 +64,13 @@ object AaEngineHooks {
             val db = prefs.getInt(AaSessionSettings.MIC_GAIN_KEY, 0)
             if (db != 0) AudioLevels.scalePcm16(data, 0, length, AudioLevels.linear(db))
         }
+        // Sound level boosts (AaSessionSettings writes DiAuto's own offsets only for cuts), soft-clipped.
+        HostIntegration.playbackPcm = { channel, data, length ->
+            val db = prefs.getInt(if (channel == Channel.ID_AUD) AaSessionSettings.MEDIA_BOOST_KEY else AaSessionSettings.NAVIGATION_BOOST_KEY, 0)
+            if (db > 0) AudioLevels.scalePcm16(data, 0, length, AudioLevels.linear(db))
+        }
+        // Directions on the call stream after a hands-free call left the mode stuck in a call (CallModeGuard).
+        HostIntegration.trackStream = CallModeGuard::trackStream
         val resume = ResumeMusic(app.getSharedPreferences("carlink_resume_music_aa", Context.MODE_PRIVATE), "aa_playing")
         HostIntegration.onPhonePlaying = resume::onPhonePlaying
         HostIntegration.onEngineEvent = { _, kind, detail ->
@@ -75,6 +85,9 @@ object AaEngineHooks {
         scope.launch {
             App.provide(app).commManager.connectionState.collectLatest {
                 if (it is ConnectionState.Disconnected) resume.onSessionEnded()
+                // Directions on the call stream after a hands-free call left the mode in a call (CallModeGuard).
+                if (it is ConnectionState.TransportStarted) CallModeGuard.start(app)
+                if (it is ConnectionState.Disconnected) CallModeGuard.stop()
                 report(app, it)
             }
         }
@@ -114,14 +127,26 @@ object AaEngineHooks {
         HostIntegration.turningHighResStream = HostIntegration.turningScreen && highResDecoder(context.applicationContext)
     }
 
+    /**
+     * Per start, in ":aa": the session's experiments (decided in the main process, written with the
+     * session settings) go to the engine, and the session's token is logged once as a PERF line so
+     * a field log of the engine's journal says which variant ran.
+     */
+    fun refreshExperiments(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            com.andrerinas.openheadunit.utils.Settings.PREFS_NAME, Context.MODE_PRIVATE)
+        HostIntegration.experiments = prefs.getStringSet(AaSessionSettings.PERF_ON_KEY, null).orEmpty().toSet()
+        com.carlink.core.perf.PerfProbe.emit("exp ${prefs.getString(AaSessionSettings.PERF_TOKEN_KEY, null) ?: "session=0 exp=none"}")
+    }
+
     @Volatile private var highResCapable: Boolean? = null
 
     private fun highResDecoder(app: Context): Boolean = highResCapable ?: runCatching {
         com.carlink.core.connection.PicturePolicy.turningHighRes(com.carlink.core.connection.DeviceCapabilities.read(app))
     }.getOrDefault(false).also { highResCapable = it }
 
-    /** Small: the size a turning screen connects at, so every interface size is reachable live. */
-    private const val LIVE_BASE_PERCENT = 80
+    /** Small: the size a turning screen connects at, so every interface size is reachable live (and the sharpest). */
+    private const val LIVE_BASE_PERCENT = 100
 
     /**
      * Interface size during a session. The phone takes the density only at connect, but on a turning

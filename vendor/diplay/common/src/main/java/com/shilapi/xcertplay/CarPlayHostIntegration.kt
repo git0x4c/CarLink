@@ -34,6 +34,19 @@ object CarPlayHostIntegration {
     @JvmStatic
     var keyRemap: Map<Int, Int> = emptyMap()
 
+    /**
+     * CarLink: physical key codes of the learned navigation buttons (left, right, up, down, select, back, home).
+     * CarPlay's knob takes them (see `CarPlayRemoteKeys`) even on a touchscreen head unit. Empty for standalone DiPlay.
+     */
+    @Volatile
+    @JvmStatic
+    var knobKeys: Set<Int> = emptySet()
+
+    /** CarLink: a key the host keeps (its own controls button); true consumes it, so CarPlay never gets it. Null for standalone DiPlay. */
+    @Volatile
+    @JvmStatic
+    var hostKey: ((android.view.KeyEvent) -> Boolean)? = null
+
     /** [event] with its key code replaced per [keyRemap], or [event] itself. */
     internal fun remapKey(event: android.view.KeyEvent): android.view.KeyEvent {
         val code = keyRemap[event.keyCode] ?: return event
@@ -231,6 +244,20 @@ object CarPlayHostIntegration {
     fun setInterfaceSizeLive(widthMm: Int): Boolean = HostSessions.setInterfaceSizeLive(widthMm)
     /** CarLink: whether the running session's iPhone reports music playing; null without a session. */
     fun phonePlaying(): Boolean? = CarPlayBackgroundSession.snapshot()?.controller?.nowPlayingSnapshot()?.playing
+
+    /**
+     * CarLink: the stereo's own day/night (its headlight signal), used in place of Android's day/night
+     * under the "system" night mode; null where the stereo gives none. Any thread; a change reaches
+     * an open host at once.
+     */
+    @Volatile
+    var stereoNight: Boolean? = null
+        set(value) { field = value; stereoNightChanged?.invoke() }
+    @Volatile
+    internal var stereoNightChanged: (() -> Unit)? = null
+
+    /** CarLink: opens Siri on the running session's iPhone (the stereo's voice key); false without one. */
+    fun requestSiri(): Boolean = CarPlayBackgroundSession.snapshot()?.controller?.requestSiri() == true
 
     /** CarLink: an explicit play press (not the toggle) on the running session; false without one. */
     fun pressPlay(): Boolean = CarPlayBackgroundSession.snapshot()?.controller

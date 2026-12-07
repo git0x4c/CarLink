@@ -6,6 +6,7 @@ import com.shilapi.xcertplay.iap2.message.Iap2WirelessSessionParameters
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
+import com.shilapi.xcertplay.orchestration.WirelessStartupTimeline // CarLink
 import kotlin.math.min
 
 /**
@@ -93,7 +94,15 @@ class Iap2WirelessControlClient(
                 }
                 location.tick(::sendControl)
                 vehicleStatus.tick(::sendControl)
+                val again = WirelessStartupTimeline.startSessionAgain // CarLink
+                    ?.takeIf { carPlayStartSessionsSent in 1 until MAX_CARPLAY_START_SESSION_SENDS } // CarLink
+                if (again?.invoke() == true) { // CarLink
+                    sendStartSession(endpoint, ::sendControl) {} // CarLink: the first one's watchdog stays
+                    carPlayStartSessionsSent++ // CarLink
+                    onProgress(START_SESSION_AGAIN_PROGRESS) // CarLink
+                } // CarLink
                 val pollTimeout = vehicleStatus.pollTimeout(location.pollTimeout(remaining))
+                    .let { if (again != null) min(it, START_AGAIN_POLL_MILLIS) else it } // CarLink
                 val incoming = session.recv(pollTimeout)
                 if (incoming == null) {
                     if (session.isClosed) {
@@ -157,7 +166,8 @@ class Iap2WirelessControlClient(
                             } else {
                                 preTransportWiFiConfigurationsSent++
                             }
-                            onProgress("iap2 tx=0x5703 accessory-wifi-configuration")
+                            onProgress("iap2 tx=0x5703 accessory-wifi-configuration security=${endpoint.security}") // CarLink
+                            onProgress(endpoint.wifiConfigLine()) // CarLink
                         }
                     }
 
@@ -183,14 +193,9 @@ class Iap2WirelessControlClient(
 
                     DEVICE_TRANSPORT_IDENTIFIER_NOTIFICATION -> {
                         transportNotificationSeen = true
-                        val identifiers = Iap2WirelessMessages.deviceTransportIdentifier(incoming)
+                        val diagnostic = deviceTransportIdentifierDiagnostic(incoming)
                         stage = later(stage, Iap2WirelessControlStage.TRANSPORT_NOTIFIED)
-                        onProgress(
-                            "iap2 rx=0x4e0e device-transport-identifier " +
-                                "bluetooth=${identifiers.bluetoothMac ?: "none"} " +
-                                "usb=${identifiers.usbTransportIdentifier ?: "none"}; " +
-                                "resending 0x5703",
-                        )
+                        onProgress("$diagnostic; resending 0x5703")
                         if (
                             postTransportWiFiConfigurationsSent >=
                             MAX_POST_TRANSPORT_WIFI_CONFIGURATION_SENDS
@@ -208,8 +213,9 @@ class Iap2WirelessControlClient(
                             wifiConfigurationsSent++
                             postTransportWiFiConfigurationsSent++
                             onProgress(
-                                "iap2 tx=0x5703 post-transport accessory-wifi-configuration",
+                                "iap2 tx=0x5703 post-transport accessory-wifi-configuration security=${endpoint.security}", // CarLink
                             )
+                            onProgress(endpoint.wifiConfigLine()) // CarLink
                         }
                     }
 
@@ -247,6 +253,10 @@ class Iap2WirelessControlClient(
         private const val MAX_PRE_TRANSPORT_WIFI_CONFIGURATION_SENDS = 5
         private const val MAX_POST_TRANSPORT_WIFI_CONFIGURATION_SENDS = 2
         internal const val MAX_CARPLAY_START_SESSION_SENDS = 3
+        // CarLink: WirelessStartupTimeline.startSessionAgain
+        const val START_SESSION_AGAIN_PROGRESS =
+            "iap2 tx=0x4301 carplay-start-session again: the iPhone joined but opened no AirPlay connection" // CarLink
+        private const val START_AGAIN_POLL_MILLIS = 500L // CarLink
 
         /** Malformed optional availability metadata must not change existing control behavior. */
         internal fun carPlayAvailabilityDiagnostic(frame: Iap2Frame): String = try {
@@ -258,13 +268,24 @@ class Iap2WirelessControlClient(
             "iap2 availability decode=failed failureClass=${error.javaClass.simpleName}"
         }
 
+        /** A malformed identifier is only logged; it must not end the control loop before 0x5703. */
+        internal fun deviceTransportIdentifierDiagnostic(frame: Iap2Frame): String = try {
+            val identifiers = Iap2WirelessMessages.deviceTransportIdentifier(frame)
+            "iap2 rx=0x4e0e device-transport-identifier " +
+                "bluetooth=${identifiers.bluetoothMac ?: "none"} " +
+                "usb=${identifiers.usbTransportIdentifier ?: "none"}"
+        } catch (error: Exception) {
+            "iap2 rx=0x4e0e device-transport-identifier decode=failed " +
+                "failureClass=${error.javaClass.simpleName}"
+        }
+
         /** Optional AP hint is independent of the AirPlay receiver identity. */
         fun accessoryWiFiConfiguration(endpoint: Iap2WirelessCarPlayEndpoint): Iap2Frame =
             Iap2WirelessMessages.accessoryWiFiConfiguration(
                 ssid = endpoint.ssid,
                 passphrase = endpoint.passphrase,
                 channel = endpoint.channel,
-                securityType = endpoint.security.wireValue,
+                securityType = endpoint.securityWire, // CarLink: debug probe
                 bssid = endpoint.accessPointBssid,
             )
 
@@ -276,7 +297,7 @@ class Iap2WirelessControlClient(
                     passphrase = endpoint.passphrase,
                     channel = endpoint.channel,
                     ipAddresses = endpoint.ipAddresses,
-                    securityType = endpoint.security.wireValue,
+                    securityType = endpoint.securityWire, // CarLink: debug probe
                 ),
                 airPlayPort = endpoint.airPlayPort,
                 deviceIdentifier = endpoint.deviceIdentifier,
@@ -312,7 +333,16 @@ class Iap2WirelessCarPlayEndpoint(
     val publicKey: String,
     val sourceVersion: String,
     accessPointBssid: ByteArray? = null,
+    /** CarLink, debug builds only: raw security value sent instead of [security] (see [Iap2DebugProbe]). */
+    val securityOverride: Int? = null,
 ) {
+    val securityWire: Int get() = securityOverride ?: security.wireValue // CarLink
+
+    /** CarLink: one line per 0x5703, so a probe run shows exactly what the iPhone was sent. */
+    fun wifiConfigLine(): String =
+        "iap2 tx=0x5703 security=$securityWire (override=${if (securityOverride != null) "yes" else "no"}) " +
+            "bssid=${if (accessPointBssid != null) "sent" else "omitted"} channel=$channel"
+
     val ipAddresses: List<String> = ipAddresses.toList()
     val accessPointBssid: ByteArray? = accessPointBssid?.copyOf()
 
@@ -405,5 +435,34 @@ internal class WirelessControlDeadline(timeoutMillis: Long, private val nowNanos
     private companion object {
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val MAX_POLL_MILLIS = 5 * 60 * 1_000L
+    }
+}
+
+/**
+ * CarLink, debug builds only: system properties that change what an Existing Wi-Fi 0x5703/0x4301 carries, to find
+ * out empirically what an iPhone accepts (WPA3-only routers). Absent or malformed = no override.
+ * `debug.carlink.iap2.sec` raw security 0..255, `debug.carlink.iap2.omitbssid` 1 = leave the BSSID out,
+ * `debug.carlink.iap2.channel` raw channel 0..255 (0 is sent as 0).
+ */
+data class Iap2DebugProbe(val security: Int?, val omitBssid: Boolean, val channel: Int?) {
+    companion object {
+        val NONE = Iap2DebugProbe(null, false, null)
+
+        private fun byte(text: String?): Int? = text?.trim()?.toIntOrNull()?.takeIf { it in 0..255 }
+
+        fun parse(get: (String) -> String?): Iap2DebugProbe = Iap2DebugProbe(
+            byte(get("debug.carlink.iap2.sec")),
+            get("debug.carlink.iap2.omitbssid")?.trim() == "1",
+            byte(get("debug.carlink.iap2.channel")),
+        )
+
+        /** [debuggable] is the app's FLAG_DEBUGGABLE; a release build never reads the properties. */
+        fun read(debuggable: Boolean, get: (String) -> String? = ::systemProperty): Iap2DebugProbe =
+            if (debuggable) parse(get) else NONE
+
+        private fun systemProperty(key: String): String? = runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java)
+                .invoke(null, key, "") as String
+        }.getOrNull()
     }
 }

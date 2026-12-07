@@ -230,6 +230,7 @@ class VideoDecoder(
     private var requestedMaxInputSize = 0
     private var loggedInputBufferCapacity = false
     private var loggedDecoderCapability = false
+    private var lastCodecChoiceLogged: String? = null
 
     /**
      * What the component claimed at configure time, kept so the backpressure line can quote it.
@@ -670,6 +671,7 @@ class VideoDecoder(
             loggedFirstHardwareFrame = false
             loggedInputBufferCapacity = false
             loggedDecoderCapability = false
+            lastCodecChoiceLogged = null
             decoderCapability = null
             backpressureWindows = 0
             reportedBackpressure = false
@@ -799,11 +801,16 @@ class VideoDecoder(
                         hevcUsable = hevcUsable,
                     )
                     if (selected != requestedType) {
-                        AppLog.i(
-                            "Building a $selected decoder although the setting asks for " +
-                                "$requestedType (stream says ${detectedType ?: "nothing yet"}, " +
-                                "HEVC detectable=$hevcDetectable usable=$hevcUsable)"
-                        )
+                        val choice = "Building a $selected decoder although the setting asks for " +
+                            "$requestedType (stream says ${detectedType ?: "nothing yet"}, " +
+                            "HEVC detectable=$hevcDetectable usable=$hevcUsable)"
+                        // Once per choice, not once per frame: with no surface to start on, this
+                        // runs for every frame fed, and one dashboard session without a window put
+                        // 3,791 copies in a 6,000-line report (#64).
+                        if (choice != lastCodecChoiceLogged) {
+                            lastCodecChoiceLogged = choice
+                            AppLog.i(choice)
+                        }
                     }
                     selected
                 }
@@ -869,6 +876,7 @@ class VideoDecoder(
         // a few milliseconds, so timestamps taken there would give a dozen frames near-identical
         // values and flatten the cadence the codec sees.
         frame.arrivalNanos = System.nanoTime()
+        com.andrerinas.openheadunit.HostIntegration.videoTrace?.onFrameComplete(frame.arrivalNanos) // CarLink: frame trace
 
         if (!frameQueue.offer(frame)) {
             // The codec has not taken a frame for as long as this queue holds. Drop the one that
@@ -1438,6 +1446,10 @@ class VideoDecoder(
                 )
                 try {
                     codec?.configure(format, mSurface, null, 0)
+                    if (Build.VERSION.SDK_INT >= 23 && com.andrerinas.openheadunit.HostIntegration.videoTrace != null) runCatching { // CarLink: frame trace
+                        codec?.setOnFrameRenderedListener({ _, ptsUs, systemNs -> com.andrerinas.openheadunit.HostIntegration.videoTrace?.onRendered(ptsUs, systemNs) }, // CarLink
+                            android.os.Handler(android.os.Looper.getMainLooper())) // CarLink
+                    } // CarLink
                     try { codec?.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT) } catch (e: Exception) {}
                     codec?.start()
                     started = true
@@ -1710,6 +1722,7 @@ class VideoDecoder(
             val pts = ((if (arrivalNanos > 0L) arrivalNanos else System.nanoTime()) - startTime) / 1000
 
             currentCodec.queueInputBuffer(inputIndex, 0, inputBuffer.limit(), pts, flags)
+            com.andrerinas.openheadunit.HostIntegration.videoTrace?.onQueued(arrivalNanos, pts) // CarLink: frame trace
             if (isKeyframe) {
                 // Fed, not yet repaired. The picture counts as repaired at the output side, where
                 // a keyframe that arrived holed is told apart from one that decodes.
@@ -1816,6 +1829,7 @@ class VideoDecoder(
             if (target == null) {
                 codec.releaseOutputBuffer(index, false)
                 framesSkippedAtRender++
+                com.andrerinas.openheadunit.HostIntegration.videoTrace?.onSkipped(1) // CarLink: frame trace
                 return false
             }
             codec.releaseOutputBuffer(index, target)
@@ -1874,6 +1888,7 @@ class VideoDecoder(
                         currentCodec.releaseOutputBuffer(readyIndices[i], false)
                     }
                     framesSkippedAtRender += firstToRender
+                    if (firstToRender > 0) com.andrerinas.openheadunit.HostIntegration.videoTrace?.onSkipped(firstToRender) // CarLink: frame trace
                     for (i in firstToRender until readyCount - 1) {
                         if (releaseFrame(currentCodec, readyIndices[i])) alsoRendered++
                     }

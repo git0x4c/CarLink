@@ -19,8 +19,16 @@ object HostAudio {
     @JvmStatic
     var microphonePcm: ((data: ByteArray, offset: Int, length: Int) -> Unit)? = null
 
-    /** Plays CarPlay calls as media (the path a BYD with its Bluetooth suspended already uses). */
+    /**
+     * Legacy stream types by `AudioChannel` name, used where DiPlay's own stream choice is automatic (0).
+     * Joying/QZD CarService sorts sources by stream type (CarLink).
+     */
     @Volatile
     @JvmStatic
-    var callsAsMedia: Boolean = false
+    var legacyStreamTypes: Map<String, Int> = emptyMap()
+
+    /** Lowers CarPlay's own music while the iPhone ducks audio for a navigation prompt (CarLink #83). */
+    @Volatile
+    @JvmStatic
+    var duckMediaForPrompts: Boolean = false
 }

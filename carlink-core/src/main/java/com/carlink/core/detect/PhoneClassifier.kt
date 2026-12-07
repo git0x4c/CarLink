@@ -49,7 +49,7 @@ object PhoneClassifier {
     )
 
     /**
-     * Any Apple device goes to CarPlay, as in DiPlay. Otherwise the device must look like an
+     * An iPhone goes to CarPlay (DiPlay takes any Apple device; #141). Otherwise the device must look like an
      * Android phone: already in accessory mode, or exposing one of the interfaces DiAuto's
      * UsbDeviceCompat accepts (AOA, MTP, ADB, RNDIS, IAD, PTP). Flash drives, the CH341 MFi
      * bridge and other peripherals stay UNKNOWN and are ignored.
@@ -59,11 +59,18 @@ object PhoneClassifier {
         device.productName?.let { it.contains("iPad", ignoreCase = true) || it.contains("iPod", ignoreCase = true) }
             ?: (device.productId == 0x12AB || device.productId == 0x12AA))
 
+    /** Apple's mobile-device product IDs (iPhone 0x1290 on; every iPhone since the 5, and wireless CarPlay adapters, use 0x12A8). */
+    private val APPLE_MOBILE_PRODUCT_IDS = 0x1290..0x12AF
+
+    private fun isIphone(device: UsbDeviceInfo): Boolean =
+        device.productName?.contains("iPhone", ignoreCase = true) == true || device.productId in APPLE_MOBILE_PRODUCT_IDS
+
     fun classifyUsb(device: UsbDeviceInfo): PhoneKind = when {
         // CarPlay runs only on an iPhone; an iPad refuses the CarPlay configuration and the
         // session retried forever (Galaxy Tab, 2026-10-27).
         isAppleNonPhone(device) -> PhoneKind.UNKNOWN
-        device.vendorId == APPLE_VENDOR_ID -> PhoneKind.IPHONE
+        // Only an iPhone: Apple's headphone adapter (0x110A) or a wired keyboard must not start CarPlay (#141).
+        device.vendorId == APPLE_VENDOR_ID -> if (isIphone(device)) PhoneKind.IPHONE else PhoneKind.UNKNOWN
         isAccessoryMode(device) -> PhoneKind.ANDROID
         device.interfaces.any(::isAndroidInterface) -> PhoneKind.ANDROID
         // A bare vendor-specific bulk interface is what some phones show in charging-only mode,
@@ -105,9 +112,9 @@ object PhoneClassifier {
      * 1. a phone the driver or a previous session already identified ([remembered]);
      * 2. the iAP2 service UUID, which only Apple devices publish;
      * 3. an "iPhone"/"iPad" device name (the default name, and DiPlay's own picker rule);
-     * 4. an SDP record set from a phone that lacks iAP2 and holds more than media streaming, or
-     *    the Android Auto service UUID.
-     * A phone with no cached SDP record and a custom name stays UNKNOWN until SDP completes.
+     * 4. the Android Auto service UUID, which wireless Android Auto itself needs.
+     * Anything else stays UNKNOWN and Home asks the driver once: hands-free, contacts and messages are
+     * on iPhones too, and iOS 27 iPhones with a custom name sent no iAP2 record (GitHub #89, #90).
      */
     fun classifyBluetooth(device: BluetoothDeviceInfo, remembered: PhoneKind?): PhoneKind {
         // iAP2 is proof of an Apple device, so it overrides an older weak guess of ANDROID (2026-11-08:
@@ -117,15 +124,6 @@ object PhoneClassifier {
         val name = device.name.orEmpty().lowercase(Locale.ROOT)
         if ("iphone" in name || "ipad" in name) return PhoneKind.IPHONE
         if (ANDROID_AUTO_BLUETOOTH_UUID in device.uuids) return PhoneKind.ANDROID
-        val isPhone = device.majorClass == null || device.majorClass == BLUETOOTH_MAJOR_PHONE
-        // Media streaming alone tells nothing: on a stereo whose module carries the iPhone's iAP2
-        // link, Android's SDP saw only A2DP source (0x110A) for an iPhone with a custom name and
-        // started Android Auto (2026-11-08). Such a phone stays UNKNOWN and Home asks the driver.
-        if (isPhone && device.uuids.any { it !in MEDIA_ONLY_UUIDS }) return PhoneKind.ANDROID
         return PhoneKind.UNKNOWN
     }
-
-    /** A2DP source/sink/advanced audio and AVRCP (0x110A-0x110F): every phone has them. */
-    private val MEDIA_ONLY_UUIDS: Set<UUID> = (0x110A..0x110F)
-        .map { UUID.fromString("0000%04x-0000-1000-8000-00805f9b34fb".format(it)) }.toSet()
 }

@@ -9,6 +9,7 @@ object BydNavigationOutputs {
     fun onAppOpened(context: Context) {
         if (!VehicleIntegrations.enabled) return // CarLink
         BydBluetoothSuspend.onAppOpened(context)
+        CarMusicLinkDrop.restoreIfNeeded(context)
         BydOemClusterNavi.restoreIfNeeded(context)
         BydDiLink3ClusterOutput.restoreIfNeeded(context)
         com.shilapi.xcertplay.network.WifiScanPause.restoreIfNeeded(context)
@@ -33,11 +34,36 @@ object BydNavigationOutputs {
     private val cluster = NavigationOutputWorker("diplay-cluster-output", BydClusterBridge::clear)
     private val fceCluster = NavigationOutputWorker("diplay-fce-cluster-output", FceClusterBridge::clear)
 
-    /** The host reports whether its CarPlay map window is on the cluster (see [BydClusterMapPause]). */
-    fun setClusterMapShown(shown: Boolean) {
-        BydClusterMapPause.clusterMapShown = shown
+    /**
+     * The host reports whether its CarPlay map window is on the cluster, and whether a centre-screen
+     * copy (the centre card or an embedded launcher map) also draws that stream. A copy only stops
+     * the stream pause ([BydClusterMapPause]); the cluster keeps its projection mode.
+     */
+    fun setClusterMapShown(shown: Boolean, mirrored: Boolean) {
+        BydClusterMapPause.clusterMapShown = shown && !mirrored
         BydClusterBridge.setMapShown(shown)
     }
+
+    /** What the host passes to [setClusterMapShown]. */
+    data class ClusterMapSignal(val shown: Boolean, val mirrored: Boolean)
+
+    /**
+     * The host's report, from its presentation, its confirmed ADB cluster route and surface, and
+     * whether any centre-screen copy is up. A copy goes only into [ClusterMapSignal.mirrored] and
+     * never clears [ClusterMapSignal.shown]: the map is still on the cluster, and on DiLink 3 a false
+     * `shown` switches the cluster back to its stock view (AutoContainer 18). In player mode the
+     * copies get no map frames, so they do not count as mirrored.
+     */
+    fun clusterMapSignal(
+        presentation: Boolean,
+        confirmedRoute: Boolean,
+        clusterSurface: Boolean,
+        mirrors: Boolean,
+        player: Boolean,
+    ) = ClusterMapSignal(
+        shown = presentation || (confirmedRoute && clusterSurface),
+        mirrored = mirrors && !player,
+    )
 
     /** The running CarPlay session: told every second whether the cluster currently shows the map. */
     fun setClusterStreamControl(control: (Boolean) -> Unit) { BydClusterMapPause.streamControl = control }
@@ -62,11 +88,20 @@ object BydNavigationOutputs {
     fun batteryStatus(context: Context): com.shilapi.xcertplay.transport.VehicleStatusProvider =
         BydBatteryStatus.also { it.start(context) }
 
+    /** CarLink (#115): runs on the battery thread after each battery reading, with that reading's adb shell. */
+    @Volatile var onBatteryRead: ((shell: (String) -> String?) -> Unit)? = null
+
+    /** CarLink: the car's battery percent and charging flag, each time a reading is accepted (Home's status strip). */
+    @Volatile var onBatteryPercent: ((percent: Double, charging: Boolean) -> Unit)? = null
+
     /** The car's wheel speed and gear for the iPhone's dead reckoning; read over adb while asked for. */
     fun wheelSpeed(context: Context): com.shilapi.xcertplay.transport.VehicleSpeedSource =
         BydWheelSpeedSource.attach(context)
     /** Whether the car is in P (read over adb), or null when it cannot tell. Blocking. */
     fun parked(context: Context): Boolean? = BydParkedState.parked(context.applicationContext)
+
+    /** Why the latest [parked] returned null (#1180), or null after a read that worked. */
+    fun gearUnreadable(): GearUnreadable? = BydParkedState.lastUnreadable
 
     fun start(context: Context) {
         if (!VehicleIntegrations.enabled) return // CarLink: no SOME/IP binds or tickers on generic cars

@@ -19,9 +19,17 @@ class PhoneClassifierTest {
     private fun bt(name: String?, uuids: Set<UUID> = emptySet(), major: Int? = PhoneClassifier.BLUETOOTH_MAJOR_PHONE) =
         BluetoothDeviceInfo("AA:BB:CC:DD:EE:FF", name, uuids, major)
 
-    @Test fun anyAppleUsbDeviceIsCarPlay() {
+    @Test fun anIphoneIsCarPlay() {
         assertEquals(PhoneKind.IPHONE, PhoneClassifier.classifyUsb(usb(0x05AC, 0x12A8)))
-        assertEquals(Engine.CARPLAY, PhoneClassifier.classifyUsb(usb(0x05AC)).engine)
+        assertEquals(Engine.CARPLAY, PhoneClassifier.classifyUsb(usb(0x05AC, 0x12A8)).engine)
+        // By its product string even with an unknown product ID.
+        assertEquals(PhoneKind.IPHONE, PhoneClassifier.classifyUsb(UsbDeviceInfo(0x05AC, 0x1300, emptyList(), productName = "iPhone")))
+    }
+
+    @Test fun otherAppleUsbDevicesAreIgnored() {
+        // Headphone adapter and a wired keyboard (#141).
+        assertEquals(PhoneKind.UNKNOWN, PhoneClassifier.classifyUsb(UsbDeviceInfo(0x05AC, 0x110A, emptyList(), productName = "USB-C to 3.5mm Headphone Jack Adapter")))
+        assertEquals(PhoneKind.UNKNOWN, PhoneClassifier.classifyUsb(usb(0x05AC, 0x026C)))
     }
 
     @Test fun appleWinsEvenWithAndroidLikeInterfaces() {
@@ -83,8 +91,9 @@ class PhoneClassifierTest {
         assertEquals(PhoneKind.IPHONE, PhoneClassifier.classifyBluetooth(bt("IPAD"), null))
     }
 
-    @Test fun phoneWithSdpRecordsButNoIap2IsAndroid() {
-        assertEquals(PhoneKind.ANDROID, PhoneClassifier.classifyBluetooth(bt("Pixel 9", setOf(handsFree, a2dpSource)), null))
+    /** Hands-free and media without iAP2 is no proof: iOS 27 iPhones with a custom name look like this (#89, #90). */
+    @Test fun phoneWithSdpRecordsButNoIap2IsAsked() {
+        assertEquals(PhoneKind.UNKNOWN, PhoneClassifier.classifyBluetooth(bt("Sam's phone", setOf(handsFree, a2dpSource)), null))
         // Only media streaming seen (an iPhone paired through a stereo's module, 2026-11-08): no guess.
         assertEquals(PhoneKind.UNKNOWN, PhoneClassifier.classifyBluetooth(bt("Car phone", setOf(a2dpSource)), null))
         assertEquals(PhoneKind.ANDROID,

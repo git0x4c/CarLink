@@ -220,10 +220,37 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
             // A handshake is exchanging credentials right now, or the phone is still joining on
             // credentials we just handed it; recreating here would hand out a new SSID mid-flight.
             AppLog.i("WifiDirectManager: Native AA join watchdog fired but a Bluetooth handshake or handoff is in flight — deferring recovery.")
-            armNativeJoinWatchdog()
+            // The same watch goes on: a phone given credentials before this point still counts.
+            keepWatchingNativeJoin()
+            return@Runnable
+        }
+        val deliveredAt = nativeCredentialsDeliveredAt?.invoke()
+        if (deliveredAt != null && !NativeJoinWatchdogPolicy.groupWasOfferedToAPhone(deliveredAt, nativeJoinWatchStartedAt)) {
+            // Nobody joined because nobody was told about this group, so there is nothing wrong
+            // with it to repair. Recreating it here changed the network name and password every
+            // minute for a phone that had not arrived yet, and after two rounds dropped the group
+            // to 2.4 GHz for the rest of the run (#59).
+            if (!nativeJoinWaitLogged) {
+                nativeJoinWaitLogged = true
+                AppLog.i("WifiDirectManager: Native AA join watchdog fired, but no phone has been given this group's credentials yet — keeping the group and waiting.")
+            }
+            keepWatchingNativeJoin()
             return@Runnable
         }
         recoverNativeGroup("no phone joined within ${NATIVE_JOIN_TIMEOUT_MS / 1000}s")
+    }
+    // elapsedRealtime() when the current wait for a join began; see NativeJoinWatchdogPolicy.
+    private var nativeJoinWatchStartedAt = 0L
+    private var nativeJoinWaitLogged = false
+    // Set by AapService: elapsedRealtime() of the last credentials handed to a phone, 0 if none.
+    private var nativeCredentialsDeliveredAt: (() -> Long)? = null
+
+    /** Checks again in a while without starting a new wait, so the start time stays as it is. */
+    private fun keepWatchingNativeJoin() {
+        handler.removeCallbacks(nativeJoinWatchdog)
+        if (isNativeAaMode() && isGroupOwner && !isClientConnected && isNativeSessionConnected?.invoke() != true) {
+            handler.postDelayed(nativeJoinWatchdog, NATIVE_JOIN_TIMEOUT_MS)
+        }
     }
 
     private var onCredentialsReady: ((ssid: String, psk: String, ip: String, bssid: String) -> Unit)? = null
@@ -248,6 +275,10 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
 
     fun setNativeSessionConnectedProvider(provider: () -> Boolean) {
         this.isNativeSessionConnected = provider
+    }
+
+    fun setNativeCredentialsDeliveredProvider(provider: () -> Long) {
+        this.nativeCredentialsDeliveredAt = provider
     }
 
     fun setNativeGroupInvalidatedListener(callback: () -> Unit) {
@@ -1063,7 +1094,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         sessionOwnership.expectSystemName()
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                if (!sessionOwnership.created(gen)) return
+                if (!sessionOwnership.created(gen)) return removeLateGroup(mgr, ch) // CarLink
                 mgr.requestGroupInfo(ch, this@WifiDirectManager)
                 AppLog.i("WifiDirectManager: P2P Group created (fresh this session).")
                 isGroupOwner = true
@@ -1446,7 +1477,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 mgr.createGroup(ch, config, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
                         acceptedCreateAtMs = SystemClock.elapsedRealtime() // CarLink (open-headunit P2pCreateWedgePolicy)
-                        if (!sessionOwnership.created(gen)) return
+                        if (!sessionOwnership.created(gen)) return removeLateGroup(mgr, ch) // CarLink
                         AppLog.i("WifiDirectManager: $bandLabel createGroup SUCCESS!")
                         com.andrerinas.openheadunit.aap.WirelessTiming.mark(com.andrerinas.openheadunit.aap.WirelessTimeline.Phase.GROUP_CREATED, "band=$bandLabel") // CarLink
                         nativeGroupCreationMode =
@@ -1579,7 +1610,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 acceptedCreateAtMs = SystemClock.elapsedRealtime() // CarLink (open-headunit P2pCreateWedgePolicy)
-                if (!sessionOwnership.created(gen)) return
+                if (!sessionOwnership.created(gen)) return removeLateGroup(mgr, ch) // CarLink
                 mgr.requestGroupInfo(ch, this@WifiDirectManager)
                 AppLog.i("WifiDirectManager: Standard createGroup SUCCESS!")
                 com.andrerinas.openheadunit.aap.WirelessTiming.mark(com.andrerinas.openheadunit.aap.WirelessTimeline.Phase.GROUP_CREATED, "mode=$groupMode") // CarLink
@@ -1775,6 +1806,9 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         if (groupSsid != null && groupSsid == nativeJoinWatchdogSsid) return
         nativeJoinWatchdogSsid = groupSsid
         handler.removeCallbacks(nativeJoinWatchdog)
+        // A new wait: a new group, a client that left, or WiFi coming back.
+        nativeJoinWatchStartedAt = android.os.SystemClock.elapsedRealtime()
+        nativeJoinWaitLogged = false
         if (isNativeAaMode() && isGroupOwner && !isClientConnected && isNativeSessionConnected?.invoke() != true) {
             handler.postDelayed(nativeJoinWatchdog, NATIVE_JOIN_TIMEOUT_MS)
         }
@@ -1947,6 +1981,21 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 foreignGroupDetected()
             }
         }
+    }
+
+    /**
+     * CarLink: a create the framework accepted after [stop] formed a group nobody owns any more:
+     * stop()'s removal ran before it existed, and the next session (CarPlay's too) finds the radio
+     * taken. Removed here unless a newer session asked for the radio or the host keeps the group.
+     */
+    @SuppressLint("MissingPermission")
+    private fun removeLateGroup(mgr: WifiP2pManager, ch: WifiP2pManager.Channel) {
+        if (!sessionOwnership.orphansLateGroup(com.andrerinas.openheadunit.HostIntegration.keepWifiDirectGroupOnStop)) return
+        AppLog.i("WifiDirectManager: a group formed after the manager stopped; removing it.")
+        mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { AppLog.d("WifiDirectManager: late group removed") }
+            override fun onFailure(reason: Int) { AppLog.w("WifiDirectManager: late group removal failed: $reason") }
+        })
     }
 
     fun stop() {

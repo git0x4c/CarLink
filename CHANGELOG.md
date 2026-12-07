@@ -4,6 +4,210 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 [GitHub](https://github.com/F-e-n-y-x/CarLink/releases) with its APK. The text under each version
 is what the in-app update popup shows.
 
+## [Unreleased]
+- Wireless Android Auto: when your phone did connect back but the Bluetooth handshake then failed on this screen, and the retry heard nothing more, Home now says "Bluetooth connection failed" instead of "Your phone didn't answer" (#109).
+- Settings › Connection › Show advanced: when Home's Bluetooth choice is "This screen's Bluetooth", the "Wireless through the stereo's Bluetooth module (experimental)" switch has no effect, and it now says so under the switch, with where to change it (Home › Bluetooth). A shared log also marks that switch as overridden by Home's choice (#132).
+- A phone plugged in while a stereo or tablet is still starting up, before its screen lock is passed, no longer crashes CarLink: CarLink's settings cannot be read yet then, so CarLink waits and connects the phone still on the cable once the device is unlocked (from buckydajunior's fork).
+- Only an iPhone starts CarPlay over USB now. Other Apple devices, like Apple's USB-C headphone adapter or a wired keyboard, no longer open CarLink's CarPlay screen and retry for ever. On FYT stereos, CarLink's iPhone check can no longer crash CarLink while the stereo's USB is still starting after ignition (#141, reported by kthejoker20).
+- Diagnostics › Share log now ends with CarLink's own lines from Android's system log, from both of its processes, with names, addresses and identifiers hidden. A crash or a freeze that stopped CarLink before it could write to its own logs now leaves its trace in the log you share. Android lets an app read only its own lines, so the stereo's own messages are not in it.
+- A wired iPhone left plugged in across ignition is found again: after start-up, a wake or Home, CarLink looks at the USB list for up to 30 seconds until a phone shows up, and a failed wired attempt for an iPhone still on the cable is tried once more on a wake or when Home opens (not after Disconnect, and not within a minute of a failure). A phone unplugged and plugged straight back in while its picture was up now connects again by itself instead of waiting for another replug (both from buckydajunior's fork).
+- Stereos whose own system restarts during Wi-Fi Direct (seen on an MT8163 unit, 15 to 45 seconds into every Wi-Fi Direct attempt) no longer loop: after two such restarts within a day, Automatic stops using Wi-Fi Direct there, for CarPlay and Android Auto, and uses the car hotspot; Home's dialog opens Settings › Connection for its name and password. If Wi-Fi Direct is your own choice, the first restart already pauses automatic connecting and asks, and "Use car hotspot" switches you to it. A firmware update lifts the block by itself; Diagnostics shows since when Wi-Fi Direct is skipped, and Diagnostics and the failure screen offer Try Wi-Fi Direct again.
+- Android Auto directions with "Separate audio streams" no longer go silent after a Bluetooth call on stereos that stay in call mode once the call ends (seen on an MT8163 unit): CarLink sets the mode back to normal, and if the stereo will not let it, puts its own audio mode over the stuck one until the next call starts or the session ends, so directions play where they usually do.
+- On a stereo with its own Bluetooth module, the "wireless isn't available" screen now names only what is really blocked: where Android Auto still goes wirelessly through the module and only CarPlay can't (ZLink-type stereos, #129), it says "Wireless CarPlay isn't available on this stereo yet". It no longer promises that a cable works the same (on some ZLink stereos the stereo's own app competes for a wired iPhone), and it has a "Use this screen's Bluetooth" button that opens Home's Bluetooth choice; picking a Bluetooth there tries the connection again by itself.
+- A shared log and a GitHub report now say which Bluetooth you chose on Home, whether "Always use the stereo's Bluetooth" and "Wireless through the stereo's Bluetooth module" are on, and which way the next wireless connection goes and why. The log also shows your Bluetooth pairings as they are when you share it, says how old the stereo Bluetooth check below it is, and names whether the stereo's own phone apps (FYT's Car Link, ZLink, Car Link 2.0) are on or turned off, so you are asked fewer questions after reporting a problem.
+- While an iPhone connects, the Settings button on the connecting screen now opens Settings (Back returns to the connecting progress) instead of Home's front page. The attempt keeps running either way.
+- Failures now say what actually happened. An iPhone that never joined the car's Wi-Fi is no longer blamed for having Wi-Fi off, a Wi-Fi problem on this screen no longer tells you to unlock your phone, and Location, Bluetooth, Wi-Fi, VPN and pairing problems each get their own message and fix. Every failure and blocked screen now has a Back button (and the Back key does the same) that returns to Home without connecting again. Same Wi-Fi on another network names both networks and offers to add the current one.
+- Wired iPhone: when Android's Microphone access (or Camera access) switch in Quick settings is off, Android blocks phones on USB and the Allow dialog came back for ever. Home now says "Microphone access is off" with a button to the privacy settings, and Diagnostics lists it. CarLink also waits for the system's own USB chooser instead of opening over it, so "Always" can be ticked, and the system log no longer fills with USB permission errors.
+- First-time setup is new: Hello, what this screen is in (car, two-wheeler, tablet or mobile, with an optional brand), which phone you will connect, one "Let CarLink find your phone" permission group, pairing, the first connection (the overlay and the CarPlay cable link are asked only there, only when missing) and the real first picture. Microphone, notifications and background running come after the first connection. Anything skipped or refused becomes one "Finish setup" card on Home. The questions CarLink can already answer from facts (this device, the phones it knows) arrive pre-selected.
+- A missing microphone or notifications permission no longer puts Home into its Allow state or blocks a connection, and a cable connection is no longer blocked by missing Bluetooth, Wi-Fi or Location permissions: only the permissions a wireless connection really needs block it.
+- CarLink now works out what your phone is from facts instead of guesses: the Bluetooth services it publishes (iPhone or Android Auto), its USB ids, and what it says itself in a CarPlay or Android Auto session (name, model, iOS version). A stronger source replaces a weaker one and a generic name never replaces a real one. Diagnostics has a Detected card listing this device (head unit, tablet or phone, with the evidence) and each phone with where every fact came from.
+- Updates: an Install manually button opens the downloaded and checked update in Android's own installer screen, for stereos that block CarLink's automatic install without a word (nothing happened after the check). It shows while CarLink waits for Android's install screen and when the install failed or was cancelled. The automatic install is still tried first, and a file that fails its checks is still deleted (from 0nezar0's Changan fork).
+- Android Auto closes a dropped connection at once again from the second connection after CarLink started. Until now only the first connection did: in later ones, a phone that dropped out or left Android Auto kept its old link open until CarLink stopped the session, and a reconnect to Android Auto's head unit server could find it still taken (from 0nezar0's Changan fork).
+- The floating switcher is now a small round button you can move anywhere over CarPlay or Android Auto: hold it for a moment, then drag. It rests where you let go, slides just clear of CarPlay's dock, Android Auto's bar and the screen edges (on the side your driving-side setting puts them), and remembers its spot for CarPlay and Android Auto separately. It shows the running phone (an iPhone or the Android robot) and one dot: green connected, amber reconnecting, red when the picture stopped. It fades after 4 seconds, never fully.
+- The switcher's panel uses Home's look and parts: this connection (phone, engine, path, time), Switch phone, Dimmer (Off, 1, 2, 3 in one tap), Picture size (sizes, plus Smaller and Larger that change the picture now), Stereo apps and CarLink, then Disconnect. It opens beside the button without darkening the map, never scrolls, and closes after 8 seconds, on Back, on the button or on a tap outside (that tap no longer also presses the map). Switch and Disconnect now ask first. Connection type and Night mode left the switcher; they stay on Home and in Settings.
+- A second phone plugged in during a session now asks "Switch to …?" beside the button instead of in the middle of the screen, with a line that runs down over the 30 seconds before it counts as Not now; touches elsewhere go to the map and do not answer it.
+- A steering-wheel button can now be learned as CarLink controls (Settings › Car › Steering-wheel buttons): it opens and closes the switcher's panel over CarPlay or Android Auto, also where the floating button is off, with the knob or arrows moving through it. It never reaches the phone.
+- The CarLink controls wheel button now also works on stereos that send their wheel buttons as messages instead of key presses (FYT, Microntek, Topway and similar), over Android Auto and, where the stereo sends them to the playing app, over CarPlay. It never reaches the phone there either, and one press opens or closes the panel once even when the stereo sends it twice.
+- Steering-wheel buttons can now be learned on stereos that send them only as messages instead of key presses (Microntek and similar units, NWD, Winca, FlyAudio, Eryanet, Joying), and those learned buttons (media, voice, calls, the knob and arrows, CarLink controls) now work over CarPlay too, not only over Android Auto. A press the stereo sends both ways acts once.
+- Smaller download: each release now also has one APK per processor type (arm64-v8a for most stereos and tablets, armeabi-v7a for older 32-bit stereos, x86 for Intel stereos) next to the one that fits all, and its native libraries are stored compressed. CarLink's own updater downloads the APK that matches the stereo.
+- Home has a new look ("Flow Pro"): a thin status strip with the time, the state and one question with one main button on the left, a line under it that shows where Bluetooth, the network, the phone and the picture stand (a problem turns red at its place), a panel on the right that follows the state (your phones and a Connect automatically switch; the live steps with how long each took; the report code, Diagnostics and the other fixes after a failure; the phone, engine, path, time and Switch phone while connected), and a bar along the bottom for Bluetooth, Network, Phones, Diagnostics and Settings, each showing its value.
+- Settings, the setup, Diagnostics, About and Home's sheets and dialogs have the same new look as Home: an icon rail (Connection, Display, Sound & voice, Car, General, then Diagnostics and About) beside flat rows, and choices with a few short options (day and night, driving side, where sound plays, text size, screen type, visual effects, audio delay, call audio, frame rate and more) are now one-tap buttons in the row instead of a sheet.
+- Settings is shorter: 27 rows by default instead of 37. Each category ends in Advanced, which holds every engine option with a CarPlay | Android Auto tab, so no screen has more than 18 rows; "Show advanced" is gone. The picture settings people change most (resolution, 60 fps, HEVC, the CarPlay width) are in Display › Resolution, frame rate and video.
+- Moved in Settings: Navigation's Send car location is now in Car; Appearance (CarLink's own screens), CarLink text size and Screen type are in Display, next to CarPlay's and Android Auto's day and night and interface size, so each has one place (#95); the media, directions and call levels are one Volume levels row; Back up and Restore are one row; CarPlay audio delay and Call audio plays as are in Sound › Advanced; Android Auto's Back button setting is in Car › Advanced; Root mode, Switch the car hotspot on and Android Auto on this screen are in Connection › Advanced; Diagnostics and About are at the foot of the rail, and the version (seven taps unlock Lab) is on About.
+- Settings hides rows that cannot apply: Root mode where the stereo has no root (it stays while on), Android Auto on this screen where Android Auto cannot run its car mode (tablets), Switch the car hotspot on and the car hotspot details when the connection method does not use the hotspot, and Same Wi-Fi's network unless Same Wi-Fi is chosen. Nothing was removed, and backups and reports keep the same keys.
+- "Start with the car" is now "Start when the car turns on", first in Settings › Connection. When ZLink, FYT's Car Link or a similar app is installed and would take the phone first, Settings › Connection and the setup's access step name it with a Turn off button that opens its app info.
+- The setup is shorter: the car brand and the interface size are one step (five steps instead of six), and the welcome says in one line what CarLink is.
+- Diagnostics shows what needs attention first, folds the passed checks into one row, and has Report on GitHub at the top. An update offer no longer opens over the setup, Settings or Diagnostics; it waits for Home or About (a download you started still shows).
+- Changing screens is a short fade instead of a slide, and no animation at all with lite rendering or Remove animations.
+- Home now shows the path the running connection really uses (for example the car hotspot after a fallback), and its connected time is right even when Home was opened in the middle of a session.
+- Home can be driven with a steering-wheel knob or D-pad: the hero, the panel and the bottom bar are three focus areas, the next step is focused first, and the focused item has a clear ring.
+- CarPlay's waiting screen shows the real Bluetooth state and phones instead of a fixed "On" and "1 phone".
+- Diagnostics › Share log now carries the last day of CarPlay engine logs, every run of it (up to 20,000 lines per source), instead of only the newest 400 lines: a failed wireless try is still in the log after a long session that followed. Copy full log reads the same log but still trims it to fit the clipboard (from pphan93's fork).
+- The smallest text on a car screen (status labels, the state pill, the dial's captions) is now 24 sp, the size CarLink sets as the minimum for a car; phones keep their usual sizes.
+- Back on the first step of the setup now just leaves it: the setup shows again at the next start. Before, a stray Back ended it for good (only Settings › Set up again brought it back). The close button still skips it.
+- The Automatic connection method's description now says what it does: Wi-Fi Direct, or the car hotspot when its details are saved, never Same Wi-Fi. It used to say "same Wi-Fi first", which Automatic never picks.
+- On a stereo with its own Bluetooth module, Home's Ready screen without a known phone now has an Add a new phone button: it opens the phones list, which offers to connect a new iPhone or Android phone through the module. Before, it showed only text.
+- Every failure on Home now offers the same buttons: its fix (where there is one), Try again and Diagnostics, next to the report's QR code. Before, some failures showed only the fix, others no Try again or no Diagnostics.
+- Home's "Turn on Bluetooth" now asks Android to turn Bluetooth on (one tap in the system dialog) instead of opening the Bluetooth settings page; the settings page opens only where that dialog is missing.
+- BYD: **Settings › Car › Share battery with the phone** (#115). Apple Maps in CarPlay warns at a low charge and offers chargers, and Google Maps in Android Auto treats the car as electric: charge on arrival, charging stops with charging time, and updates while driving. Choose the car model (or let CarLink learn the battery size) and the charging plugs. Off by default.
+- Android Auto: the head unit now answers the phone's ping with the phone's timestamp, and acknowledges one video or audio message once instead of once per fragment.
+- BYD: **Settings › Navigation › Share battery with the phone** (#115). Apple Maps in CarPlay warns at a low charge and offers chargers, and Google Maps in Android Auto treats the car as electric: charge on arrival, charging stops with charging time, and updates while driving. Choose the car model (or let CarLink learn the battery size) and the charging plugs. Off by default.
+- Steering-wheel buttons (Settings › Car) can now be learned for Left and Right (a navigation knob's turns), Up, Down, Select, Back and Home, for CarPlay and Android Auto (#106). Learn Back by pressing the car's Back button on the Back row: it no longer cancels there.
+- Updated the CarPlay engine (DiPlay, 2026-11-29): wireless CarPlay no longer drops after about 50 seconds
+  while its screen is hidden, as long as the iPhone is still sending sound or picture; music that goes
+  silent while the stream is still running is rebuilt on its own; "Call audio plays as: Media" now uses
+  DiPlay's own call media output; a wired start that was blocked after an unplug can be retried; the
+  CarPlay picture keeps its size across split screen and the video player; and the stereo's own
+  Bluetooth is paused without adb on more head units.
+- Updated the CarPlay engine again (DiPlay, 2026-11-30): on Android 7 head units a wireless CarPlay link
+  that has died is now noticed within about 20 seconds and ends the session, instead of freezing on the
+  last picture for minutes; music that the car refused to start (its own Bluetooth music or a call still held the sound)
+  starts again when the sound comes back (#1229), and wired music holds its level after a stall as it
+  starts; the threads that carry wired CarPlay's traffic run at a higher priority, which may help wired
+  CarPlay that lags on slow stereos. The diagnostic report now says why the picture stream ended and
+  how long wired traffic waited.
+- Android Auto over USB, "SSL Encrypt failed: SSL_write" after the phone says "Connected to your
+  vehicle" (#96): the cause is not known yet. A failed write now ends the attempt at once, so the retry
+  starts sooner, and a TLS failure is logged with its reason. Also fixed from open-headunit: extra
+  encrypted messages a phone sends right after the link opens are handled, and a half-read answer left over
+  from the phone's previous session is no longer mistaken for the new one.
+- Updated the Android Auto engine (DiAuto, upstream e11553c91). Fixed: on Android 7 screens the wireless
+  hotspot could be reported as running when it had no address, so the phone never found it. The
+  diagnostic report also keeps the connection's own evidence now, which helps when sending a report.
+- Wireless Android Auto now recovers by itself after a drop. Once a wireless link has shown a picture, a failure is retried on the same path after a 10 s pause, up to four times, before Try again is offered; a minute of stable picture starts the count again, and so does the earlier "three drops and out" rule. The pause re-checks Wi-Fi and permissions first, and Disconnect cancels it.
+- A drop now says what happened ("the Android Auto stream timed out", "stopped before the first picture") instead of "the wireless link was too weak", which was a guess; the failure screen reads "Wireless projection was interrupted". Old start-up problems no longer count against the next reconnect once a picture has come.
+- New setting, Settings › Connection › "Always use the stereo's Bluetooth", shown on stereos with their own Bluetooth module. On a stereo where the iPhone is also paired with this screen's Bluetooth, CarLink could judge the module a likely false positive and dial the iPhone over Android's radio, which cannot carry CarPlay. With the setting on (or after picking the stereo's Bluetooth on Home) CarLink keeps using the module, also after a restart. Off leaves the decision to CarLink.
+- Fixed: on a stereo with its own Bluetooth module, Home could stay on "Plug in your phone" after the first Bluetooth check ran before the module was up; Home now follows the re-taken check. (A wireless start blocked in that window already starts again by itself once the check changes.)
+- Home now says "Turning on the car hotspot…" while CarLink switches the car hotspot on for a start, instead of showing the "car hotspot is off" error with a settings button; the error only appears if switching it on fails.
+- With a steering-wheel knob or D-pad, Home's Phones list returns to the phone you were on when you cancel a Switch or Forget question, as Settings' lists already do.
+- A learned steering-wheel knob (Left and Right learned, Up and Down not) now walks CarLink's own screens item by item, so a knob that only turns can reach every button (#106). A four-way pad keeps its directions.
+- The APK is about 0.2 MB smaller: files only the engines' own screens use (a test tone, backup pages, a map picker), which CarLink never shows, are left out.
+- The update popup no longer shows "What's new" twice when the release notes start with that heading.
+
+## [1.0.18] - 2026-11-23
+
+- UI polish from a full-app check: the floating ball's "Wireless · Wi-Fi Direct" badge has its own row
+  and no longer wraps, and "Extra large" is no longer cut to "Extra" on a phone; the long failure screens
+  fit a car screen; Report a problem gives its details more room (the header's close button replaces
+  Cancel); the paused card in Settings › Connection stacks on a phone; setup no longer shows the
+  plugged-in phone twice; "0.3 s" and "Phone · CarPlay" no longer break mid-value.
+- Fixed: wireless CarPlay started again right after a stop could sit on "Linking over Wi-Fi" for
+  10 s and fail once before connecting. When the iPhone joins the car's Wi-Fi but does not open
+  CarPlay within 3 s, CarLink now asks it to start once more.
+- The floating ball no longer reconnects by itself when a size cannot change live (a CarPlay width wider than
+  the one the session started with): it saves the size and offers **Reconnect with the new size**.
+- New Lab option for CarPlay calls over USB, "Calls at phone-call rate": calls and their microphone
+  use 8-32 kHz audio as stock CarPlay stereos do, for stereos where the other person hears you
+  choppy or robotic.
+- The floating switcher has a Custom size, in percent for both CarPlay and Android Auto (100% is
+  Small), with −10, −5, +5 and +10 steps and no 250 mm limit. It is saved as Settings' Custom size
+  and applies live where the session can (#83).
+- Joying (QZD) stereos: CarPlay and Android Auto directions and the voice assistant now play on the
+  streams the stereo treats as navigation and voice, so they mix over music instead of being muted
+  with it; CarPlay calls use the stereo's call stream when its settings name one.
+- Fixed: CarPlay directions over USB sounded like a phone call (#83). The iPhone picked 8 kHz audio
+  for them; CarLink now asks for a higher rate. If directions go silent on your stereo, turn off
+  Settings › Sound & voice › Show advanced › Clear navigation voice over USB.
+- CarPlay's "Screen width reported to iPhone" (Advanced) now has 10 mm steps from 120 to 200 mm,
+  so a size between the Large and Medium presets can be picked (#83).
+- Navigation volume now goes up to +12 dB (Settings › Sound & voice), for CarPlay and Android Auto;
+  boosted sound has its loudest peaks softened instead of clipped (#83).
+- Fixed: on a phone, Home's dial no longer cuts off the connection step ("Reaching phone",
+  "Phone answered") under the CarPlay or Android Auto name while connecting.
+- Fixed: the delete button next to each phone in Home's Phones list is as large as the other car
+  buttons (76 dp on a head unit), so it is easier to hit while parked.
+- The head unit's Back button now goes back inside Android Auto instead of opening the menu to
+  leave it (#72), also on Android 13 and later. Turn it off in Settings › Car › Back button goes back in Android Auto; the
+  two-finger swipe from the left edge still opens the menu. Home stays the system's.
+- Android Auto's audio buffer and audio queue can be set under Settings › Sound & voice › Show
+  advanced (smaller = less music delay, larger = less stutter; from the next connection). Defaults
+  are unchanged (#86).
+- FYT and Joying stereos: with Day and night on Automatic, CarPlay and Android Auto turn dark when
+  the car's lights come on, following the stereo's own light signal.
+- The stereo's voice key can open Siri or Google Assistant during a session: CarLink now answers the
+  voice-command request Joying stereos send (pick CarLink when the stereo asks which app to use).
+  With no session it passes the press on to the screen's own assistant.
+- FYT and Joying stereos: when the car is switched on, CarLink connects the last phone as soon as
+  Bluetooth is back, even if the previous drive ended only minutes ago (the stop rules still apply).
+- FYT and Joying stereos: Driving side starts from the side the stereo reports, until you choose one.
+- Fixed: steering-wheel media buttons can be learned during Android Auto (Settings › Car ›
+  Steering-wheel buttons › Learn), and keys the stereo sends as media buttons are learned too (#81,
+  thanks @dorsi90).
+- Updated the Android Auto engine (DiAuto, upstream a5340bb39). Fixed: wireless Android Auto stopped
+  answering the phone after the car's Bluetooth dropped its listeners (for example after a phone was
+  unpaired) until the app was restarted.
+- Fixed: wireless Android Auto could stay waiting when the phone was already on this screen's
+  Bluetooth hands-free link before Android Auto started listening; the phone is now woken over it.
+- Fixed: on a BYD split screen, a wireless Android Auto picture that no longer fits its window is
+  reconnected for the new window instead of staying stretched.
+- Fixed: the Android Auto picture after returning from another app recovers on a real keyframe
+  (upstream's version of the earlier fix), and the system bar margin is kept on the first
+  connection after the app starts.
+- Fixed: BYD head-up display, cluster guidance and turn card no longer go blank during a merge
+  without a side (upstream DiAuto PR #88).
+
+- FYT stereos: an iPhone plugged in while CarLink is open is now found (the firmware sends the
+  plug-in only to its own Car Link app). When a session starts, CarLink asks FYT's Car Link app to
+  let go of the phone, becomes the stereo's audio source so the steering-wheel media buttons and
+  the knob reach CarPlay or Android Auto, and hides FYT's floating button until the session ends.
+- Joying/QZD stereos (com.car.service, e.g. QCM6125): CarLink takes the stereo's audio source while
+  a session runs, so the radio stops and the steering-wheel media buttons reach CarPlay or Android
+  Auto, and hands the previous source back when the session ends.
+- Fixed: wireless CarPlay over the car's own hotspot stalled at "Picture" on head units whose hotspot
+  has no IPv6 (#93, thanks @0nezar0). On the car hotspot CarLink now offers and listens on IPv4 only,
+  and the log says whether the hotspot interface carries IPv6.
+
+- Updated the CarPlay engine (DiPlay, 2026-11-22): wireless CarPlay keeps working when one of the
+  screen's addresses cannot take a connection, a screen without Wi-Fi Direct no longer retries it,
+  silent Bluetooth links are retried on adapters that already carried data, and fixes for music
+  skips and the wired music clock.
+
+- Fixed: an iPhone with a custom Bluetooth name could be taken for an Android phone and get Android
+  Auto instead of CarPlay (#89, #90). CarLink now treats a phone as Android only when it offers
+  Android Auto's own Bluetooth service, and asks otherwise.
+- Fixed: wireless CarPlay could restart every 10 to 20 s during navigation, when the iPhone sent a
+  burst of route updates at once (upstream DiPlay fix).
+- Fixed: a late close from a replaced CarPlay video stream no longer ends the running session
+  (thanks @buckydajunior).
+- New: CarPlay's Same Wi-Fi can reach the router over a wired network (a USB Ethernet adapter) instead
+  of this screen's Wi-Fi (#87). Settings › Connection, with Same Wi-Fi chosen and Show advanced on:
+  Over a wired network (Ethernet). The iPhone still joins the Wi-Fi.
+- Fixed: wireless CarPlay music no longer gets extra silence after a Wi-Fi hiccup that already
+  stalled it; lost music is filled in only while the sound is still playing.
+- Fixed: wireless CarPlay over some car hotspots timed out on every attempt because the iPhone
+  chose an address the car could not answer; CarLink now offers the hotspot's IPv4 address instead.
+
+## [1.0.17] - 2026-11-18
+
+- New: Connection method › Head unit server, a backup for wireless Android Auto when Bluetooth or
+  Wi-Fi Direct fails (#70). This screen joins the phone's hotspot; turn on "Start head unit server"
+  in Android Auto's developer settings first (again after every phone restart). If the server gets
+  stuck, Home says how to restart it.
+- New: music turns down while a CarPlay direction speaks, CarPlay's own music and other apps on the
+  screen alike (#83). Settings › Sound & voice › Lower music during directions, on by default.
+- New: Interface size › Extra large, and all sizes are bigger: the old Small was too small to use
+  (#83). On a phone or tablet held upright, Android Auto stops at the largest size that keeps its
+  full layout, and the floating switcher says so.
+- New: Ford in the car brand list (#33).
+- Better: with Picture on Automatic, CarPlay uses HEVC (sharper at the same data rate) where the
+  screen's decoder handles it, and falls back to H.264 on a screen where HEVC shows no picture.
+- Better: Report a problem says when the same report was already sent, and offers the update first
+  when a newer CarLink is out.
+- Fixed: Android Auto on a phone or tablet held upright: the map could be tapped but not dragged at
+  the larger sizes.
+- Fixed: a phone or tablet set to the BYD brand kept Android Auto's music on the phone.
+- Fixed: a wired Android Auto phone whose USB link blinked ended in "unplug and plug in again";
+  CarLink now restarts the link itself. Changing the size no longer reconnects after such a blink.
+- Fixed: wireless was refused on a stereo whose Bluetooth module started after CarLink, until
+  CarLink was restarted (thanks @pphan93). With only iPhones known, CarPlay no longer waits for
+  Android Auto's engine to warm up (thanks @pphan93).
+- Fixed: wireless Android Auto stopped listening for the phone after a Bluetooth error.
+- Fixed: a stereo's wake signal no longer covers a running CarPlay or Android Auto picture with
+  Home; Autochips quick-boot stereos start CarLink on wake; the Android Auto exit menu no longer
+  crashes when the session ends (thanks @0nezar0, #84).
+- Security: the CarPlay engine is hardened against malformed data from the phone (upstream DiPlay
+  fixes), and Android Auto's message parser is updated (CVE-2024-7254, thanks @0nezar0).
+
 ## [1.0.16] - 2026-11-12
 
 - New: change the interface size (Small, Medium, Large) from the floating switcher, live, in

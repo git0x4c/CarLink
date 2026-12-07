@@ -17,6 +17,7 @@ import com.carlink.core.detect.PhoneClassifier
 import com.carlink.core.diagnostics.EventLog
 import com.carlink.core.entry.UsbRouterActivity
 import com.carlink.core.settings.CarLinkPreferences
+import com.carlink.core.settings.ConnectionMethod
 import com.carlink.core.settings.WifiEnvironmentReader
 import com.carlink.core.settings.UnifiedSettingsStore
 import com.carlink.core.settings.WirelessPath
@@ -35,6 +36,8 @@ class DeviceEnvironment(
     private val knownPhones = KnownPhones(app)
     private val paths = PathMemory(app)
     private val callMicrophone = CallMicrophoneWatch(app)
+    private val fyt = FytHeadUnit.createIfFyt(app)
+    private val qzd = QzdHeadUnit.createIfPresent(app)
 
     override val autoConnectUsb get() = preferences.autoConnectUsb
     override val autoConnectBluetooth get() = preferences.autoConnectBluetooth
@@ -42,8 +45,31 @@ class DeviceEnvironment(
         get() = preferences.autoConnectPaused
         set(value) { preferences.autoConnectPaused = value }
 
-    override fun wirelessUnavailable(engine: Engine): Boolean =
-        wirelessBlocked(effectiveStereo(app), preferences.wirelessOnExternalBluetooth, engine)
+    // The head unit server needs no Bluetooth, so a stereo whose Bluetooth CarLink cannot use still has it (#70).
+    override fun wirelessUnavailable(engine: Engine): Boolean = wirelessUnavailable(effectiveStereo(app),
+        preferences.wirelessOnExternalBluetooth, unified.load().connectionMethod == ConnectionMethod.HEADUNIT_SERVER, engine)
+
+    private val rechecking = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The latest blocked request's engine and callback: a second block while a recheck runs replaces the first. */
+    @Volatile private var recheck: Pair<Engine, () -> Unit>? = null
+
+    override fun recheckStereo(engine: Engine, changed: () -> Unit) {
+        if (ExternalBluetoothProbe.settled()) return
+        recheck = engine to changed
+        if (!rechecking.compareAndSet(false, true)) return
+        Thread({
+            try {
+                // The probe re-takes at most every 3 s and is final 180 s after the first one.
+                while (!ExternalBluetoothProbe.settled() && recheck?.first?.let(::wirelessUnavailable) == true) {
+                    Thread.sleep(3_000)
+                    runCatching { ExternalBluetoothProbe.await(app) }
+                }
+            } finally {
+                rechecking.set(false)
+            }
+            recheck?.second?.invoke()
+        }, "carlink-stereo-recheck").apply { isDaemon = true }.start()
+    }
 
     override fun preflight(request: SessionRequest, path: WirelessPath?): List<Problem> {
         val settings = unified.load()
@@ -58,7 +84,9 @@ class DeviceEnvironment(
         // The module carries Bluetooth and the phone pairs with it, so no check asks for Android's
         // radio or an Android pairing (CarPlay was blocked "not paired" on a module stereo, 2026-11-04).
         val engine = enginePreflight(request, path).filterNot { viaModule && it in MODULE_IRRELEVANT }
-        return (DevicePreflight.check(request, path, facts, settings, wifi, viaModule) + engine).distinct()
+        // A USB phone Android would block silently (Microphone/Camera access off) is named before any Allow dialog.
+        val privacy = UsbSensorPrivacy.problems(app, request)
+        return (DevicePreflight.check(request, path, facts, settings, wifi, viaModule) + engine + privacy).distinct()
     }
 
     override fun wirelessPaths(request: SessionRequest): List<WirelessPath> {
@@ -73,9 +101,20 @@ class DeviceEnvironment(
         ))
     }
 
+    override fun carPlayPictureNeverCame() {
+        CarPlayHevcMemory(app).onNoPicture()
+    }
+
+    override fun carPlayPictureCame() {
+        CarPlayHevcMemory(app).onPicture()
+    }
+
     override fun rememberWorkingPath(engine: Engine, phoneAddress: String, path: WirelessPath) {
         paths.remember(engine, phoneAddress, path)
-        if (path == WirelessPath.WIFI_DIRECT) WifiDirectSupport.connected(app)
+        if (path == WirelessPath.WIFI_DIRECT) {
+            WifiDirectSupport.connected(app)
+            WifiDirectCrashGuard.connected(app) // from here it can prove that this firmware copes
+        }
         // It connected wirelessly, so its pairing works again.
         com.carlink.core.detect.PairingLoss.clear(app, phoneAddress)
     }
@@ -85,6 +124,8 @@ class DeviceEnvironment(
         knownPhones.rememberName(phoneAddress, name)
         lastPhone(app).edit().putString(KEY_LAST_PHONE, phoneAddress).apply()
     }
+
+    override fun phoneLabel(phoneAddress: String, name: String?): String? = knownPhones.label(phoneAddress, name)
 
     override fun usbSerial(attach: android.content.Intent?): String? = runCatching {
         val device = if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -116,12 +157,18 @@ class DeviceEnvironment(
             runCatching { PhoneClassifier.classifyUsb(UsbRouterActivity.describe(device)).engine == engine }.getOrDefault(false)
         }
 
+    // A marker the next start checks: did the system die under this attempt? Another path ends a Wi-Fi Direct one.
+    override fun onStarting(path: WirelessPath?) = WifiDirectCrashGuard.starting(app, path)
+
     /**
      * DiAuto's key and media receivers abort ordered key broadcasts; they are declared disabled
      * and enabled only while Android Auto is engaged, so CarPlay keeps the steering-wheel keys.
      */
     override fun onEngaged(engine: Engine?) {
+        if (engine == null) WifiDirectCrashGuard.ended(app)
         callMicrophone.setWatching(engine != null)
+        fyt?.engaged(engine)
+        qzd?.engaged(engine != null)
         if (preferences.rootMode) kotlin.concurrent.thread(name = "carlink-root") { com.carlink.core.settings.RootMode.projecting(engine != null) }
         val state = if (engine == Engine.ANDROID_AUTO) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -166,6 +213,8 @@ class DeviceEnvironment(
 
     override fun returnHome() = CarLinkCore.config.host.openHome(app, CarLinkHost.OpenReason.UNPLUGGED)
 
+    override fun screenOn(): Boolean = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+
     override fun log(message: String) = EventLog.add("CarLink", message)
 
     companion object {
@@ -186,23 +235,35 @@ class DeviceEnvironment(
          * driver's "Wireless through the stereo's Bluetooth module (experimental)" ([moduleOn]).
          */
         /** The stereo as CarLink routes it: no module when the driver chose Android's own Bluetooth (Home's chip). */
-        fun effective(context: Context, stereo: StereoBluetooth): StereoBluetooth =
-            effective(CarLinkPreferences(context).useAndroidBluetooth, stereo)
+        fun effective(context: Context, report: com.carlink.core.detect.StereoBluetoothReport): StereoBluetooth =
+            CarLinkPreferences(context).let { effective(it.useAndroidBluetooth, it.useStereoBluetooth, report) }
 
-        /** The driver picked this screen's own Bluetooth on Home: the module is ignored, as if absent. */
-        fun effective(useAndroidBluetooth: Boolean, stereo: StereoBluetooth): StereoBluetooth =
-            if (useAndroidBluetooth) StereoBluetooth.NONE else stereo
+        /**
+         * The driver's pick wins over the probe: this screen's own Bluetooth ignores the module, as if
+         * absent; the stereo's module is used even where a phone bonded to Android made the probe call
+         * it a likely false positive.
+         */
+        fun effective(useAndroidBluetooth: Boolean, useStereoBluetooth: Boolean, report: com.carlink.core.detect.StereoBluetoothReport): StereoBluetooth =
+            when {
+                useAndroidBluetooth -> StereoBluetooth.NONE
+                useStereoBluetooth && report.classification == StereoBluetooth.LIKELY_FALSE_POSITIVE -> report.moduleOnly
+                else -> report.classification
+            }
 
-        fun effectiveStereo(context: Context): StereoBluetooth = effective(context, ExternalBluetoothProbe.current(context).classification)
+        fun effectiveStereo(context: Context): StereoBluetooth = effective(context, ExternalBluetoothProbe.current(context))
 
         fun moduleEnabled(stereo: StereoBluetooth, moduleOn: Boolean): Boolean =
             moduleOn || stereo == StereoBluetooth.ZLINK_DAEMON
 
-        /** This stereo's module carries Bluetooth for at least one engine (probe finished; [moduleEnabled]). */
+        /**
+         * This stereo's module carries Bluetooth for at least one engine ([moduleEnabled]). Before the
+         * full probe finishes, the quick one decides: a start right after boot otherwise went out over
+         * Android's Bluetooth although the driver chose the module.
+         */
         fun moduleCarriesBluetooth(context: Context): Boolean =
-            ExternalBluetoothProbe.cached()?.classification?.let { effective(context, it) }?.let { stereo ->
+            effectiveStereo(context).let { stereo ->
                 stereo.blocksWireless && moduleEnabled(stereo, CarLinkPreferences(context).wirelessOnExternalBluetooth)
-            } == true
+            }
 
         /**
          * Whether CarLink blocks wireless [engine] on a stereo classified [stereo]; [moduleOn] is the
@@ -212,6 +273,10 @@ class DeviceEnvironment(
         fun wirelessBlocked(stereo: StereoBluetooth, moduleOn: Boolean, engine: Engine): Boolean =
             stereo.blocksWireless && !(moduleEnabled(stereo, moduleOn) && engine == Engine.ANDROID_AUTO) &&
                 !(engine == Engine.CARPLAY && moduleCarPlay(stereo, moduleOn))
+
+        /** [wirelessBlocked], except Android Auto on the head unit server, which needs no Bluetooth (#70). */
+        fun wirelessUnavailable(stereo: StereoBluetooth, moduleOn: Boolean, headUnitServer: Boolean, engine: Engine): Boolean =
+            !(engine == Engine.ANDROID_AUTO && headUnitServer) && wirelessBlocked(stereo, moduleOn, engine)
 
         /**
          * Wireless CarPlay through the stereo's module (DiPlay's ModuleIap2Route), only with the
@@ -241,6 +306,37 @@ class DeviceEnvironment(
             stereo == StereoBluetooth.FYT_MODULE -> ExternalBtTransportPolicy.Route.BLINK
             else -> null
         }
+
+        /**
+         * One line for the shared log and the issue report: Home's Bluetooth choice, both module
+         * switches and the route the next wireless session takes, with why (a reader had to infer
+         * them, #109).
+         */
+        fun bluetoothChoice(useAndroidBluetooth: Boolean, useStereoBluetooth: Boolean, moduleOn: Boolean,
+                            report: com.carlink.core.detect.StereoBluetoothReport): String {
+            val stereo = effective(useAndroidBluetooth, useStereoBluetooth, report)
+            val route = moduleRoute(stereo, moduleOn)
+            val why = when {
+                route != null -> if (moduleOn) "module switch on" else "module daemon answers"
+                useAndroidBluetooth && report.classification.hasSignals -> "Home: this screen's Bluetooth"
+                stereo == StereoBluetooth.NONE -> "no module found"
+                stereo == StereoBluetooth.LIKELY_FALSE_POSITIVE -> "a known phone is bonded to this screen's Bluetooth"
+                else -> "module switch off"
+            }
+            fun blocked(engine: Engine) = if (wirelessBlocked(stereo, moduleOn, engine)) ", wireless blocked" else ""
+            val chip = when { useAndroidBluetooth -> "this screen's"; useStereoBluetooth -> "the stereo's"; else -> "not chosen" }
+            val carPlay = moduleCarPlayKind(stereo, moduleOn)?.let { "module $it" } ?: "this screen's Bluetooth"
+            // #132: Home's "this screen's Bluetooth" makes the module switch do nothing; say so.
+            val module = when { !moduleOn -> "off"; useAndroidBluetooth -> "on (overridden by Home: this screen's Bluetooth)"; else -> "on" }
+            return "Bluetooth: Home choice=$chip; Always use the stereo's Bluetooth=${if (useStereoBluetooth) "on" else "off"}; " +
+                "Wireless through the stereo's module=$module; probe ${report.classification} -> $stereo; " +
+                "next wireless Android Auto route=${(route ?: ExternalBtTransportPolicy.Route.NORMAL).name} ($why)${blocked(Engine.ANDROID_AUTO)}, " +
+                "CarPlay=$carPlay${blocked(Engine.CARPLAY)}"
+        }
+
+        /** [bluetoothChoice] with the saved choices; [report] defaults to the main-thread-safe current one. */
+        fun bluetoothChoice(context: Context, report: com.carlink.core.detect.StereoBluetoothReport = ExternalBluetoothProbe.current(context)): String =
+            CarLinkPreferences(context).let { bluetoothChoice(it.useAndroidBluetooth, it.useStereoBluetooth, it.wirelessOnExternalBluetooth, report) }
 
         private fun lastPhone(context: Context) = context.getSharedPreferences("carlink_last_phone", Context.MODE_PRIVATE)
 

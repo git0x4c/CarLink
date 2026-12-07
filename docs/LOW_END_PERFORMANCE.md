@@ -112,7 +112,7 @@ are the emulator's (SwiftShader, x86_64), not a head unit's.
 
 ## Lite rendering
 
-`ui/theme/RenderingMode.kt`. Settings › General › **Visual effects**: Automatic (default), Full,
+`ui/theme/RenderingMode.kt`. Settings › General › **Visual effects** (segmented): Automatic (default), Full,
 Lite. The row shows what Automatic picked ("Automatic · Lite").
 
 **How Automatic decides** (`RenderingPolicy`, from `DeviceSignals` in
@@ -136,11 +136,11 @@ leaves on Full). Unknown values (0 RAM, 0 cores, no ABIs) are not signals.
 
 | Element | Full | Lite |
 |---|---|---|
-| Atmosphere (every screen's background) | key light, bottom fill, state glow (radial gradients), floor vignette, 128 px grain bitmap shader | the theme's background colour |
-| Link dial | bloom under lit arcs, radial-lit core disc, gradient rim | no bloom, core disc in its mid tone, solid rim |
+| Atmosphere (Settings, Setup, Diagnostics, About) | key light, bottom fill, state glow (radial gradients), 128 px grain bitmap shader | the theme's background colour |
+| Home (Concept E, flat fills) | a soft halo around the connection line's active stop | no halo |
 | Glass cards, chips, sheets' cards, switcher panel and prompt | top-lit gradient hairline | solid hairline in the middle tone |
 | Ion (primary) button | top sheen and gradient rim | solid Ion; pressed state kept |
-| Connecting charge (dial) and active-step pulse | animated every vsync | the same motion in 8 (charge) / 3 (pulse) steps per cycle: ~5 redraws a second |
+| Active-step pulse (the progress line Setup uses) | animated every vsync | the same motion in 3 steps per cycle |
 | Transitions (screen changes, sheets, day/night) | unchanged | unchanged |
 
 The stepped animations use `derivedStateOf` over the running animation, so nothing is
@@ -183,7 +183,7 @@ asks for more than before; it only steps down.
 
 | Rule | Android Auto (DiAuto) | CarPlay (DiPlay) |
 |---|---|---|
-| Codec | `video-codec` = H.264 when there is no hardware HEVC decoder; otherwise untouched | `hevc_enabled` = false when there is no hardware HEVC decoder; otherwise untouched |
+| Codec | `video-codec` = H.264 when there is no hardware HEVC decoder; otherwise untouched | `hevc_enabled` = false when there is no hardware HEVC decoder; true when it carries CarPlay's size and fps on a device neither low-end nor constrained, until HEVC once gave no picture on this screen (`CarPlayHevcMemory`); otherwise untouched |
 | Size | DiAuto's own panel class (800×480 → 480p, up to 1280×720 → 720p, larger → 1080p; portrait 720×1280 / 1080×1920), then down the ladder 1080p → 720p → 480p to the first the H.264 decoder carries at 30 fps. The panel class itself is written as `resolutionId` 0 (DiAuto's Automatic) | The panel at 100 %, 75 % or 50 % (`display_scale_percent`), the first the decoder carries at 30 fps; on slow hardware (the [lite signals](#lite-rendering)) also at most 1600×900 pixels |
 | Frame rate | 60 when the decoder carries 60 at that size and the device is not low-end ([lite signals](#lite-rendering)); otherwise 30 | 30 (DiPlay's default; Automatic never asked for 60) |
 | Software-only H.264 | at most 720p, 30 fps | at most 1280×720 pixels |
@@ -201,6 +201,22 @@ Examples:
 | 1920×720 head unit whose decoder tops out at 720p30 | **720p**, **30 fps**, H.264 | **75 %** (1440×540), 30 fps |
 | 1920×1080 unit with only a software decoder | **720p**, **30 fps** | **50 %** (960×540) |
 
+**Compared with commercial head-unit apps (2026-11-22, static reading of their APKs;
+`re-headunit-apps/reports/speedplay.md` §5, `zlink.md` §4).** Neither gives a reason to change
+Automatic:
+
+- SpeedPlay's Android Auto density table is 215 dpi for an ordinary landscape panel (180 portrait,
+  150–180 for small panels). CarLink's Automatic density on a 160 dpi head unit at the default
+  Interface size (Medium, 135 %) is 216 dpi, capped so the canvas stays at least 748×450 dp
+  (`AaSessionSettings.automaticDensityDpi`); Small (100 %) gives 160 dpi for drivers who want more
+  on screen. The two agree on the common case, and CarLink's floor keeps Android Auto's full layout
+  on panels the table's small-panel rows would shrink below it.
+- ZLink forces 1280×720 on a fixed list of platforms (bengal, i.e. QCM6125, and some Unisoc/MTK
+  boards). CarLink already steps down by what the decoder reports carrying (Size row above), and
+  those stereos usually have 1280×720 panels, whose panel class is 720p anyway. A name list would
+  also hold a strong board with a 1080p panel at 720p. Kept as is; a stereo that proves otherwise
+  gets a `StereoQuirks` profile.
+
 Each session logs the decision to CarLink's event log ("Automatic picture: Android Auto 720p
 (panel) 30 fps H.264; CarPlay 100% of 1024x600 30 fps H.264; decoder …; low-end: 1981 MB RAM, 2
 CPU cores"), and logcat `CarLink-Capabilities` has the full probe. The only connection-layer
@@ -216,7 +232,8 @@ and `AaSessionSettings.values`.
   uses Picnic and only Picnic's classes read them), its German certificate-path messages, and
   kotlinx-coroutines' `DebugProbesKt.bin`.
 - **Checked and kept**: the four Inter font files (250 KB) are all used (Compose type scale and the
-  engines' chrome); the screenshot gallery (`docs/screenshots`, ~1 GB) is not packaged (no asset
+  engines' chrome); the three Geist files of Home's Concept E design (Light, Regular, Medium, 131 KB,
+  subset to the same characters as Inter, licence in `assets/licenses/Geist-OFL.txt`); the screenshot gallery (`docs/screenshots`, ~1 GB) is not packaged (no asset
   or resource from `docs/` is in the APK); DiPlay's `navigation_test.pcm` (171 KB compressed) is
   used by DiPlay's own test button and left alone (vendor asset).
 - **R8 (release builds, 2026-10-10, phase 1)**: shrink, optimize and shrink resources, without
@@ -474,7 +491,7 @@ what CarLink can cut.
 | Suspect | Finding | Changed |
 |---|---|---|
 | Video view | DiPlay `carPlayVideoSurfaceMode`: TextureView unless Smooth video, Direct video output, no hardware acceleration or an FFmpeg Codec2 decoder. **Smooth video** paces frames to the iPhone's timestamps plus a delay that starts at 40 + 3000/fps ms (140 ms at 30 fps, `smoothVideoDelayMillis`): steadier but *more* touch latency, so not for lag. **Direct video output** is a SurfaceView with frames "shown as soon as they are decoded"; DiPlay documents it as able to save "about one screen refresh", experimental, off by default, picture adjustments unavailable, "turn it off if the picture shows artifacts or freezes" (DiPlay `docs/INSTALL.md`, 0.2.16 notes). CarLink already offers it for the iOS 27 black screen | Automatic turns it on on slow hardware |
-| CarLink's waiting view | `CarPlayWaitingContent` (Compose) stays attached in the host window; DiPlay sets its panel `GONE` while a screen stream is active (`connectionPanel`). In the Connected state Home's dial and progress line have no endless animation (`DialReading(progress = 1f)`, no `ProgressLine`) and the waiting view passes no `connectedSince`, so no one-second ticker: nothing runs behind the video | No |
+| CarLink's waiting view | `CarPlayWaitingContent` (Compose) stays attached in the host window; DiPlay sets its panel `GONE` while a screen stream is active (`connectionPanel`). Home (Concept E) has no endless animation, and the waiting view passes no `connectedSince`, so no one-second ticker; the strip's clock wakes once a minute: nothing else runs behind the video | No |
 | Home behind the projection | `HomeActivity` is stopped under the full-screen host, so its recomposer is paused | No |
 | Floating switcher | A small `TYPE_APPLICATION_OVERLAY` window (translucent) over the projection, static after its fade to idle alpha; it draws no frames by itself but is one more layer for the compositor | No (Settings › General › Floating switcher can turn it off) |
 | Audio | DiPlay's music clock trim (`MediaClockTrim`) changes the AudioTrack rate by at most 26 cents and only for music; the music buffer (300 ms wired by default) delays music, not touches or the picture. Neither explains a laggy picture | No |

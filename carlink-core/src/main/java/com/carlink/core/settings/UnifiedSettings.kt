@@ -13,7 +13,9 @@ import com.shilapi.xcertplay.AirPlayPersistence
 data class UnifiedSettings(
     val connectionMethod: ConnectionMethod = ConnectionMethod.AUTOMATIC,
     val carHotspot: WifiDetails = WifiDetails(),
+    /** The first saved Same Wi-Fi network; the others are [moreWifis] (see [SameWifiNetworks]). */
     val homeWifi: WifiDetails = WifiDetails(),
+    val moreWifis: List<WifiDetails> = emptyList(),
     val picture: Picture = Picture.AUTOMATIC,
     val interfaceSize: InterfaceSize = InterfaceSize.MEDIUM,
     val dayNight: DayNight = DayNight.AUTOMATIC,
@@ -38,18 +40,41 @@ data class UnifiedSettings(
     val callAudioAsMedia: Boolean = false,
     /** Press play once a session is back when the phone was playing music as the last one ended. */
     val resumeMusic: Boolean = false,
+    /** CarPlay lowers its own music while a navigation prompt plays (GitHub #83). */
+    val duckMusicForDirections: Boolean = true,
+    /** CarPlay's Same Wi-Fi reaches the network over this screen's wired Ethernet, not its Wi-Fi (GitHub #87). */
+    val sameWifiWired: Boolean = false,
     /** Software gain on the microphone sent to the phone ([AudioLevels.MIC_DB]). */
     val micGainDb: Int = 0,
+    /**
+     * Android Auto's size, percent of its Automatic density, under [InterfaceSize.CUSTOM] while the Advanced
+     * DPI stays Automatic (set from the switcher's Custom size). CarPlay's custom size is DiPlay's own width.
+     */
+    val customSizePercent: Int = 100,
+    /** The head unit's Back key goes back inside Android Auto (GitHub #72); off, it opens the session menu. */
+    val androidAutoBack: Boolean = true,
+    /**
+     * BYD: tell the phone the car's battery (DiPlay's reader over local ADB), so Apple Maps warns at
+     * a low charge and Android Auto plans charging stops in Google Maps (issue #115). Off by default.
+     */
+    val shareBattery: Boolean = false,
+    /** The car's model for Android Auto's energy model and pack size ([com.carlink.core.ev.EvCarModel]). */
+    val evModel: com.carlink.core.ev.EvCarModel = com.carlink.core.ev.EvCarModel.AUTOMATIC,
+    /** The charging inlets both phones are told about. */
+    val chargingPlugs: com.carlink.core.ev.EvPlugs = com.carlink.core.ev.EvPlugs.CCS2_TYPE2,
 )
 
-data class WifiDetails(val ssid: String = "", val password: String = "")
+/** [security] is "OPEN" or "" (unknown); [lastUsed] is when a saved Same Wi-Fi network was last saved. */
+data class WifiDetails(val ssid: String = "", val password: String = "", val security: String = "", val lastUsed: Long = 0)
 
-enum class ConnectionMethod { AUTOMATIC, SAME_WIFI, CAR_HOTSPOT, WIFI_DIRECT }
+/** [HEADUNIT_SERVER] is Android Auto only; CarPlay treats it as [AUTOMATIC]. */
+enum class ConnectionMethod { AUTOMATIC, SAME_WIFI, CAR_HOTSPOT, WIFI_DIRECT, HEADUNIT_SERVER }
 
 /** Quality versus load; [CUSTOM] when Advanced picked exact per-engine values. */
 enum class Picture { AUTOMATIC, BEST, BALANCED, LIGHT, CUSTOM }
 
-enum class InterfaceSize { SMALL, MEDIUM, LARGE, CUSTOM }
+/** [EXTRA_LARGE] for screens read from further away (GitHub #83); [CUSTOM] when Advanced set exact per-engine values. */
+enum class InterfaceSize { SMALL, MEDIUM, LARGE, EXTRA_LARGE, CUSTOM }
 
 enum class DayNight { AUTOMATIC, DAY, NIGHT, SCHEDULE }
 
@@ -61,16 +86,22 @@ class UnifiedSettingsStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun load() = UnifiedSettings(
+    // The single entry older versions kept loads as the first saved network (migration).
+    fun load(): UnifiedSettings {
+        val savedWifis = SameWifiNetworks.merge(SameWifiNetworks.decode(prefs.getString("home_wifis", null)),
+            WifiDetails(prefs.getString("home_wifi_ssid", "")!!, prefs.getString("home_wifi_password", "")!!))
+        return UnifiedSettings(
         connectionMethod = enumOr(prefs.getString("connection_method", null), ConnectionMethod.AUTOMATIC),
         carHotspot = WifiDetails(prefs.getString("car_hotspot_ssid", "")!!, prefs.getString("car_hotspot_password", "")!!),
-        homeWifi = WifiDetails(prefs.getString("home_wifi_ssid", "")!!, prefs.getString("home_wifi_password", "")!!),
+        homeWifi = savedWifis.firstOrNull() ?: WifiDetails(),
+        moreWifis = savedWifis.drop(1),
         picture = enumOr(prefs.getString("picture", null), Picture.AUTOMATIC),
         interfaceSize = enumOr(prefs.getString("interface_size", null), InterfaceSize.MEDIUM),
         dayNight = enumOr(prefs.getString("day_night", null), DayNight.AUTOMATIC),
         nightStartMinute = prefs.getInt("night_start", 19 * 60),
         nightEndMinute = prefs.getInt("night_end", 7 * 60),
-        rightHandDrive = prefs.getBoolean("right_hand_drive", false),
+        rightHandDrive = driveSide(prefs.getBoolean(KEY_DRIVE_SIDE_CHOSEN, false), prefs.getBoolean("right_hand_drive", false),
+            if (prefs.contains(KEY_STEREO_RIGHT)) prefs.getBoolean(KEY_STEREO_RIGHT, false) else null),
         soundThroughCarBluetooth = prefs.getBoolean("sound_car_bluetooth", false),
         // Until saved once, follow the Music buffer an earlier version set in DiPlay (500 ms or 1 s was High).
         audioDelay = enumOr(prefs.getString("audio_delay", null),
@@ -85,22 +116,35 @@ class UnifiedSettingsStore(context: Context) {
         callLevelDb = prefs.getInt("call_level_db", 0),
         callAudioAsMedia = prefs.getBoolean("call_audio_as_media", false),
         resumeMusic = prefs.getBoolean("resume_music", false),
+        duckMusicForDirections = prefs.getBoolean("duck_music_directions", true),
+        sameWifiWired = prefs.getBoolean("same_wifi_wired", false),
         micGainDb = prefs.getInt("mic_gain_db", 0),
+        customSizePercent = prefs.getInt("custom_size_percent", 100),
+        androidAutoBack = prefs.getBoolean("android_auto_back", true),
+        shareBattery = prefs.getBoolean("share_battery", false),
+        evModel = com.carlink.core.ev.EvCarModel.fromName(prefs.getString("ev_model", null)),
+        chargingPlugs = com.carlink.core.ev.EvPlugs.fromName(prefs.getString("charging_plugs", null)),
     )
+    }
 
     fun save(settings: UnifiedSettings) {
+        // The driving side counts as chosen once the driver changes it from what CarLink showed.
+        val sideChosen = prefs.getBoolean(KEY_DRIVE_SIDE_CHOSEN, false) || settings.rightHandDrive != load().rightHandDrive
         prefs.edit()
+            .putBoolean(KEY_DRIVE_SIDE_CHOSEN, sideChosen)
             .putString("connection_method", settings.connectionMethod.name)
             .putString("car_hotspot_ssid", settings.carHotspot.ssid)
             .putString("car_hotspot_password", settings.carHotspot.password)
             .putString("home_wifi_ssid", settings.homeWifi.ssid)
             .putString("home_wifi_password", settings.homeWifi.password)
+            .putString("home_wifis", SameWifiNetworks.encode(SameWifiNetworks.all(settings)))
             .putString("picture", settings.picture.name)
             .putString("interface_size", settings.interfaceSize.name)
             .putString("day_night", settings.dayNight.name)
             .putInt("night_start", settings.nightStartMinute)
             .putInt("night_end", settings.nightEndMinute)
-            .putBoolean("right_hand_drive", settings.rightHandDrive)
+            // Unchosen, the stored side stays as it was: writing the stereo's default would make it look chosen.
+            .apply { if (sideChosen) putBoolean("right_hand_drive", settings.rightHandDrive) }
             .putBoolean("sound_car_bluetooth", settings.soundThroughCarBluetooth)
             .putString("audio_delay", settings.audioDelay.name)
             .putBoolean("send_location", settings.sendCarLocation)
@@ -113,14 +157,35 @@ class UnifiedSettingsStore(context: Context) {
             .putInt("call_level_db", settings.callLevelDb)
             .putBoolean("call_audio_as_media", settings.callAudioAsMedia)
             .putBoolean("resume_music", settings.resumeMusic)
+            .putBoolean("duck_music_directions", settings.duckMusicForDirections)
+            .putBoolean("same_wifi_wired", settings.sameWifiWired)
             .putInt("mic_gain_db", settings.micGainDb)
+            .putInt("custom_size_percent", settings.customSizePercent)
+            .putBoolean("android_auto_back", settings.androidAutoBack)
+            .putBoolean("share_battery", settings.shareBattery)
+            .putString("ev_model", settings.evModel.name)
+            .putString("charging_plugs", settings.chargingPlugs.name)
             .apply()
     }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
         name?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
-    private companion object {
-        const val PREFS = "carlink_unified"
+    /** The driver side an FYT/Joying stereo reported (HeadUnitSignals); the default until the driver chooses. */
+    fun saveStereoDriveSide(right: Boolean) {
+        prefs.edit().putBoolean(KEY_STEREO_RIGHT, right).apply()
+    }
+
+    companion object {
+        private const val PREFS = "carlink_unified"
+        private const val KEY_DRIVE_SIDE_CHOSEN = "drive_side_chosen"
+        private const val KEY_STEREO_RIGHT = "stereo_right_hand_drive"
+
+        /**
+         * Right-hand drive: the driver's choice once made, or a stored right (before the marker existed,
+         * right could only be the driver's choice), else the stereo's driver side, else left.
+         */
+        fun driveSide(chosen: Boolean, storedRight: Boolean, stereoRight: Boolean?): Boolean =
+            if (chosen || storedRight) storedRight else stereoRight ?: false
     }
 }

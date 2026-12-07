@@ -42,7 +42,9 @@ class SettingsStoresTest {
             callLevelDb = -12,
             callAudioAsMedia = true,
             resumeMusic = true,
+            duckMusicForDirections = false,
             micGainDb = 9,
+            androidAutoBack = false,
         )
         UnifiedSettingsStore(app).save(settings)
         // A new instance reads what the old one wrote.

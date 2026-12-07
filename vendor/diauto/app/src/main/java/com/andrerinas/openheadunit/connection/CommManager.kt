@@ -464,6 +464,13 @@ class CommManager(
         silentPeerFailures =
             UnresponsivePeerPolicy.countAfterSilentFailure(silentPeerFailures, silentPeerEndpoint, endpoint)
         silentPeerEndpoint = endpoint
+        // CarLink: say so at once, so the host can stop and explain instead of retrying a server
+        // that will not answer until it is restarted.
+        if (endpoint?.endsWith(":5277") == true) {
+            com.andrerinas.openheadunit.HostIntegration.engineEvent(context,
+                com.andrerinas.openheadunit.HostIntegration.EngineEvent.HEAD_UNIT_SERVER_STUCK,
+                "endpoint=$endpoint;count=$silentPeerFailures")
+        }
         // Only Android Auto's head unit server — the peer on 5277, so the discovery path and Self
         // Mode — has something the user can restart. The phone dialling our own server on 5288 and
         // the Nearby helper can both reach this branch, and sending their users into Android Auto's
@@ -548,6 +555,9 @@ class CommManager(
         // _transport, so a user's exit from the phone (VIDEO_FOCUS_NATIVE) was always published
         // as isUserExit=false and the service reconnected 1.5 s later (#35).
         _connectionState.value = ConnectionState.Disconnected(isClean, isUserExit = wasUserExit)
+        // The lock stays, as it always has on this path, but the session's hold on its resolution
+        // ends with it: the next one is announced for the window as it is by then.
+        HeadUnitScreenConfig.endSession()
         // Transport already quit on its own — no ByeByeRequest needed (connection is dead).
         _disconnectJob = _scope.launch { doDisconnect(sendByeBye = false) }
         if (settings.killOnDisconnect) {
@@ -589,6 +599,7 @@ class CommManager(
      *                 a user's log readable.
      */
     fun sendKey(keyCode: Int, isPress: Boolean, downTime: Long? = null, source: String = "unknown") {
+        if (com.andrerinas.openheadunit.HostIntegration.hostKey?.invoke(KeyEvent(if (isPress) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode)) == true) return // CarLink: the host's own key, from every delivery path
         if (_connectionState.value !is ConnectionState.TransportStarted) {
             return
         }
@@ -980,7 +991,11 @@ class CommManager(
 
     fun destroy() {
         doDisconnect()
-        _scope.cancel()
+        // CarLink: cancel the work in flight, not the scope. This manager lives in AppComponent for the
+        // whole ":aa" process, which outlives AapService (stopped after every CarLink session); a
+        // cancelled scope dropped every later launch, so disconnect() and link-loss teardown never
+        // ran doDisconnect again (no ByeBye, the phone's socket left open).
+        _scope.coroutineContext.cancelChildren()
     }
 
     companion object {

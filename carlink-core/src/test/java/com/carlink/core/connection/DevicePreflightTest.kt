@@ -44,6 +44,23 @@ class DevicePreflightTest {
         assertEquals(listOf(Problem.PERMISSIONS), check(ready.copy(missingPermissions = listOf("x"))))
     }
 
+    @Test fun aCableIsNeverBlockedByMissingRuntimePermissions() {
+        assertEquals(emptyList<Problem>(), check(ready.copy(missingPermissions = listOf("x")), usb, null))
+    }
+
+    @Test fun microphoneAndNotificationsNeverBlock() {
+        for (sdk in listOf(30, 33, 37)) {
+            val blocking = DevicePreflight.requiredPermissions(sdk)
+            val later = DevicePreflight.laterPermissions(sdk)
+            assertEquals(emptyList<String>(), blocking.filter { it in later })
+            assertEquals(false, android.Manifest.permission.RECORD_AUDIO in blocking)
+            assertEquals(false, "android.permission.POST_NOTIFICATIONS" in blocking)
+        }
+        assertEquals(setOf("android.permission.ACCESS_FINE_LOCATION"), DevicePreflight.requiredPermissions(30).toSet())
+        assertEquals(true, CarPlayPreflight.ACCESS_LOCAL_NETWORK in DevicePreflight.requiredPermissions(37))
+        assertEquals(false, CarPlayPreflight.ACCESS_LOCAL_NETWORK in DevicePreflight.requiredPermissions(36))
+    }
+
     @Test fun overlayNeverBlocksASession() { // issue #2
         assertEquals(emptyList<Problem>(), check(ready.copy(canDrawOverlays = false)))
         assertEquals(emptyList<Problem>(), check(ready.copy(canDrawOverlays = false), usb, null))
@@ -75,8 +92,9 @@ class DevicePreflightTest {
         assertEquals(listOf(Problem.LOCATION_OFF), sameWifi(ready.copy(locationOn = false), WifiEnvironment(1, null, null)))
         assertEquals(listOf(Problem.PERMISSIONS), sameWifi(ready.copy(missingPermissions = listOf("x")), WifiEnvironment(1, null, null)))
         assertEquals(listOf(Problem.WIFI_OFF), sameWifi(ready.copy(wifiOn = false), WifiEnvironment(0, null, null)))
-        // The names are compared exactly; saving aligns a near-miss (WifiDetailsTest).
-        assertEquals(listOf(Problem.SAME_WIFI_NOT_JOINED), sameWifi(wifi = WifiEnvironment(1, "home", null)))
+        // A saved network that differs only in case is picked and aligned to the joined spelling
+        // (SameWifiNetworks.pick → WifiDetails.matchedTo), so the phone is handed the real name.
+        assertEquals(emptyList<Problem>(), sameWifi(wifi = WifiEnvironment(1, "home", null)))
     }
 
     // User report (2026-10-20): "Wi-Fi Direct works only when the Wi-Fi password is entered in both".
@@ -116,5 +134,23 @@ class DevicePreflightTest {
         assertEquals(listOf(Problem.CAR_HOTSPOT_DETAILS), check(path = WirelessPath.CAR_HOTSPOT))
         // The stereo turned its Wi-Fi client off for its hotspot (#32): not a problem on this path
         assertEquals(emptyList<Problem>(), check(ready.copy(wifiOn = false), path = WirelessPath.CAR_HOTSPOT, settings = s))
+    }
+
+    @Test fun headUnitServerNeedsOnlyWifi() { // #70: no Bluetooth, pairing or Location
+        val server = WirelessPath.HEADUNIT_SERVER
+        val noRadios = ready.copy(bluetoothOn = false, phoneBonded = false, locationOn = false)
+        assertEquals(emptyList<Problem>(), check(noRadios, path = server))
+        assertEquals(listOf(Problem.WIFI_OFF), check(noRadios.copy(wifiOn = false), path = server))
+    }
+
+    /** #87: CarPlay's Same Wi-Fi over Ethernet ignores this screen's Wi-Fi; Android Auto still needs it. */
+    @Test fun sameWifiOverEthernetSkipsTheScreensWifiForCarPlayOnly() {
+        val wired = UnifiedSettings(homeWifi = WifiDetails("Home", "homepassword"), sameWifiWired = true)
+        val carPlay = SessionRequest(Engine.CARPLAY, Transport.WIRELESS, "AA:BB", "iPhone")
+        val noWifi = ready.copy(wifiOn = false, locationOn = false)
+        assertEquals(emptyList<Problem>(),
+            check(noWifi, carPlay, WirelessPath.SAME_WIFI, wired, WifiEnvironment(0, null, null)))
+        assertEquals(listOf(Problem.WIFI_OFF, Problem.LOCATION_OFF),
+            check(noWifi, wireless, WirelessPath.SAME_WIFI, wired, WifiEnvironment(0, null, null)))
     }
 }
