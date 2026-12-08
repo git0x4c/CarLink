@@ -38,8 +38,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Reject credential files in public source
-        run: python3 scripts/check_public_tree.py
+      - name: Reject credential files in public source & verify license compliance
+        run: |
+          python3 scripts/check_public_tree.py
+          python3 scripts/check_compliance.py
 
       - name: Resolve version and validate tag
         id: meta
@@ -157,6 +159,7 @@ jobs:
           test -f "$apk"
           test -f "${apk}.sha256"
           sh scripts/build.sh audit "$apk" | tee dist/audit-api19.txt
+          python3 scripts/check_compliance.py --apk "$apk"
           unzip -l "$apk" | grep -q "assets/offline-mfi/identity.pk8"
           unzip -l "$apk" | grep -q "assets/offline-mfi/certificate.p7b"
           unzip -l "$apk" | grep -q "lib/armeabi-v7a/liblegacy_fast.so"

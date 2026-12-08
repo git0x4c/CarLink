@@ -10,6 +10,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Notice of modifications (Apache-2.0 Section 4(b)):
+ * Modified from upstream JmDNS 3.6.3 for Android 4.3 (API 18) compatibility
+ * (replaced java.util.Objects null-safe helper with API 18-safe equivalent).
  */
 package javax.jmdns.impl;
 

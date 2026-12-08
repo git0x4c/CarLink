@@ -141,10 +141,15 @@ class LegacySettingsActivity : Activity() {
         infoRow(root, "版本", versionName())
         infoRow(root, "包名", packageName)
         infoRow(root, "适用系统", "Android 4.3 / 4.4 及以上（API 18+）")
-        infoRow(root, "开源致谢", "CarLink · DiPlay · xcertplay · JmDNS")
-        infoRow(root, "开源协议", "GNU AGPL-3.0")
+        infoRow(root, "开源致谢", "CarLink · DiPlay · xcertplay · JmDNS 等")
+        infoRow(root, "开源协议", "GNU AGPL-3.0 / GPL-3.0 / Apache-2.0")
+        fullRow(root, "开源许可证与法律声明") { LegacyOpenSourceLicenses.showDialog(this) }
         root.addView(
-            text("设置在下一次连接时生效；连接中修改会等到重连后应用。", 14, MUTED),
+            text(
+                "本软件按开源许可证提供，不附带任何明示或暗示担保；对应源码见 github.com/git0x4c/CarPlayLegacy44。\n" +
+                    "设置在下一次连接时生效；连接中修改会等到重连后应用。",
+                14, MUTED,
+            ),
             marginTop(16),
         )
 

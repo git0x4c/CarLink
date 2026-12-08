@@ -113,23 +113,34 @@ CarPlayLegacy44/
 
 ## Credits & Upstream Authors
 
-CarPlayLegacy44 is built directly on the pioneering work of the following open-source projects and authors. Full git history, copyright notices, and licenses are preserved:
+**CarPlayLegacy44** is an independent derivative open-source project maintained by **git0x4c**, built on the pioneering work of the following projects and authors with full git history, copyright notices, and licenses preserved:
 
-1. **[CarLink](https://github.com/F-e-n-y-x/CarLink)** by **[F-e-n-y-x](https://github.com/F-e-n-y-x)** and contributors (AGPL-3.0) — Direct upstream fork base, Legacy API 19 UI/orchestration architecture, self-check diagnostics, API 19 smoke tests, and Dalvik audit tooling.
-2. **[DiPlay](https://github.com/shihabal3amri/DiPlay)** by **[shihabal3amri](https://github.com/shihabal3amri)** and contributors (GPL-3.0) — Core CarPlay, AirPlay, iAP2, Bluetooth bootstrap, hotspot orchestration, and media engine.
-3. **[xcertplay](https://github.com/shilapi/xcertplay)** by **[shilapi](https://github.com/shilapi)** (GPL-3.0) — Original open-source CarPlay protocol implementation.
-4. **[JmDNS](https://github.com/jmdns/jmdns)** (Apache-2.0), **[Concentus](https://github.com/lostromb/concentus)** (BSD-3-Clause), and **[Bouncy Castle](https://github.com/bcgit/bc-java)** (MIT).
+1. **[CarLink](https://github.com/F-e-n-y-x/CarLink)** by **[F-e-n-y-x](https://github.com/F-e-n-y-x)** and contributors (GNU AGPL-3.0) — Direct upstream fork base, Legacy API 19 UI/orchestration architecture, self-check diagnostics, API 19 smoke tests, and Dalvik audit tooling.
+2. **[DiPlay](https://github.com/shihabal3amri/DiPlay)** by **[shihabal3amri](https://github.com/shihabal3amri)** and contributors (GNU GPL-3.0) — Core CarPlay, AirPlay, iAP2, Bluetooth bootstrap, hotspot orchestration, and media engine.
+3. **DiPlay Geely Android 4.3/4.4 Port** by **xikai6282** and contributors (GNU GPL-3.0) — Android 4.3 / 4.4 (API 18/19) compatibility backports, Concentus software Opus integration, and vendored JmDNS patches.
+4. **[xcertplay](https://github.com/shilapi/xcertplay)** by **[shilapi](https://github.com/shilapi)** (GNU GPL-3.0) — Original open-source CarPlay protocol implementation.
+5. **[JmDNS](https://github.com/jmdns/jmdns)** (Apache-2.0, with Apache-2.0 §4(b) modification notices), **[Concentus](https://github.com/lostromb/concentus)** (BSD-3-Clause), **[Bouncy Castle](https://github.com/bcgit/bc-java)** (MIT), **[SLF4J](https://www.slf4j.org)** (MIT), and **AndroidX / Kotlin** (Apache-2.0).
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete notices.
-
----
-
-## Disclaimer
-
-This is an unofficial, uncertified open-source experimental project and is not affiliated with Apple Inc. or any vehicle manufacturer. Always install, configure, and test while parked, and obey all local driving laws.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/](LICENSES/) for complete notices, or view them directly in-app under **Settings → 关于 → 开源许可证与法律声明**.
 
 ---
 
-## License
+## Disclaimer & MFi Separation
 
-Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE). Upstream component licenses are preserved in [LICENSES/](LICENSES/) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- This is an unofficial, uncertified open-source experimental project and is not affiliated with Apple Inc. or any vehicle manufacturer. CarPlay and iPhone are registered trademarks of Apple Inc.
+- **MFi Authentication Separation**: Public source archives intentionally contain no MFi private keys or certificates (`identity.pk8` / `certificate.p7b`). Open-source licenses govern only the source code and do not grant Apple MFi certification or third-party credential redistribution rights.
+- Always install, configure, and test while parked, and obey all local driving laws.
+
+---
+
+## License & Boundaries
+
+CarPlayLegacy44 combines compatible open-source components under **GNU AGPL-3.0 Section 13** and each component's respective license:
+
+- **CarPlayLegacy44 & CarLink derivative parts**: GNU AGPL-3.0 ([LICENSE](LICENSE) / [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt))
+- **DiPlay / DiPlay Geely Android 4.3/4.4 / xcertplay core**: GNU GPL-3.0 ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt))
+- **JmDNS (modified) / AndroidX / Kotlin**: Apache-2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
+- **Concentus**: BSD-3-Clause ([LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt))
+- **Bouncy Castle / SLF4J**: MIT ([LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt), [LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt))
+
+Third-party components retain their original copyrights and licenses and are not relicensed under AGPL-3.0. Every official Release APK maps to an exact Git tag containing its full Corresponding Source and embeds verbatim runtime license texts and warranty disclaimers inside the APK. Distributed **WITHOUT ANY WARRANTY**.

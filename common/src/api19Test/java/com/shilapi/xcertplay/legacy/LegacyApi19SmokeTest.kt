@@ -62,6 +62,7 @@ class LegacyApi19SmokeTest {
         assertTrue("settings must list the bluetooth audio toggle on API 19: $texts", texts.any { it == "声音走车机蓝牙（仅画面与触控）" })
         assertTrue("settings must list the audio buffer on API 19: $texts", texts.any { it == "音乐缓冲" })
         assertTrue("settings must show the product name on API 19: $texts", texts.any { it == "CarPlayLegacy44" })
+        assertTrue("settings must show open-source licenses button on API 19: $texts", texts.any { it == "开源许可证与法律声明" })
         controller.pause().stop().destroy()
     }
 

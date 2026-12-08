@@ -1,5 +1,45 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id("com.android.library")
+}
+
+abstract class SyncOpenSourceLicensesTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licensesDir: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val noticesFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val target = outputDir.get().asFile.resolve("licenses")
+        target.deleteRecursively()
+        target.mkdirs()
+        licensesDir.get().asFile.listFiles()
+            ?.filter { it.isFile && it.extension == "txt" }
+            ?.forEach { src -> src.copyTo(target.resolve(src.name), overwrite = true) }
+        noticesFile.get().asFile.copyTo(target.resolve("THIRD_PARTY_NOTICES.txt"), overwrite = true)
+    }
+}
+
+val syncOpenSourceLicenses = tasks.register<SyncOpenSourceLicensesTask>("syncOpenSourceLicenses") {
+    licensesDir.set(rootProject.layout.projectDirectory.dir("LICENSES"))
+    noticesFile.set(rootProject.layout.projectDirectory.file("THIRD_PARTY_NOTICES.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/openSourceLicenses"))
 }
 
 // Default to the verified Android 4.3/4.4 audio policy (skip legacy key focus, keep RCC, enable
@@ -41,6 +81,15 @@ android {
     val testJavaDirs = if (api19Smoke) listOf("src/api19Test/java") else listOf("src/test/java")
     sourceSets.getByName("test").java.setSrcDirs(testJavaDirs)
     sourceSets.getByName("test").kotlin.setSrcDirs(testJavaDirs)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            syncOpenSourceLicenses,
+            SyncOpenSourceLicensesTask::outputDir,
+        )
+    }
 }
 
 // Robolectric 4.12.2 bundles an ASM that cannot read the JDK 25 bytecode the daemon runs on;

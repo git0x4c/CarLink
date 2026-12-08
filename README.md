@@ -129,30 +129,38 @@ CarPlayLegacy44/
 
 ## 致谢与原作者（Credits & Upstream Authors）
 
-本项目能够稳定运行在十年前的 Android 4.4 车机上，离不开以下开源项目与原作者的长期耕耘。本项目保留了完整的 Git 提交历史、版权声明与开源协议，特此郑重致谢：
+**CarPlayLegacy44** 是基于 CarLink、DiPlay、xcertplay 等开源项目开发的独立衍生项目，由 **git0x4c** 维护。本项目完整保留了上游 Git 提交历史、原始版权声明与各组件原有许可证，特此郑重致谢：
 
-1. **[CarLink](https://github.com/F-e-n-y-x/CarLink)** — 原作者 **[F-e-n-y-x](https://github.com/F-e-n-y-x)** 及所有贡献者（AGPL-3.0）
+1. **[CarLink](https://github.com/F-e-n-y-x/CarLink)** — 原作者 **[F-e-n-y-x](https://github.com/F-e-n-y-x)** 及所有贡献者（GNU AGPL-3.0）
    - 本项目的直接 Fork 上游，奠定了 Legacy API 19 架构、原生 View 界面、自动连接策略、连接自检、API 19 冒烟测试与 APK Dalvik 审计体系。
-2. **[DiPlay](https://github.com/shihabal3amri/DiPlay)** — 原作者 **[shihabal3amri](https://github.com/shihabal3amri)** 及所有贡献者（GPL-3.0）
+2. **[DiPlay](https://github.com/shihabal3amri/DiPlay)** — 原作者 **[shihabal3amri](https://github.com/shihabal3amri)** 及所有贡献者（GNU GPL-3.0）
    - 提供了核心无线/有线 CarPlay、AirPlay、iAP2、蓝牙引导、热点管理及音视频管线引擎。
-3. **[xcertplay](https://github.com/shilapi/xcertplay)** — 原作者 **[shilapi](https://github.com/shilapi)**（GPL-3.0）
+3. **DiPlay Geely Android 4.3/4.4 社区适配** — 原作者 **xikai6282** 及贡献者（GNU GPL-3.0）
+   - 完成了 Android 4.3 / 4.4（API 18/19）深度兼容回溯、Concentus 软件 Opus 解码集成及 JmDNS 适配。
+4. **[xcertplay](https://github.com/shilapi/xcertplay)** — 原作者 **[shilapi](https://github.com/shilapi)**（GNU GPL-3.0）
    - 最初的开源 CarPlay 协议实现与核心代码基石。
-4. **[JmDNS](https://github.com/jmdns/jmdns)**（Apache-2.0）、**[Concentus](https://github.com/lostromb/concentus)**（BSD-3-Clause）、**[Bouncy Castle](https://github.com/bcgit/bc-java)**（MIT）
-   - 分别提供了 mDNS 服务发现、Android 4.4 软件 Opus 解码与现代配对加密原语。
+5. **[JmDNS](https://github.com/jmdns/jmdns)**（Apache-2.0，含 Android 4.3/4.4 修改声明）、**[Concentus](https://github.com/lostromb/concentus)**（BSD-3-Clause）、**[Bouncy Castle](https://github.com/bcgit/bc-java)**（MIT）、**[SLF4J](https://www.slf4j.org)**（MIT）与 **AndroidX / Kotlin**（Apache-2.0）。
 
-完整的版权与许可清单请见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+完整的组件版本、版权归属、Apache-2.0 修改清单与许可文本请见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSES/](LICENSES/)，或在 App 内 `设置 → 关于 → 开源许可证与法律声明` 直接查阅。
 
 ---
 
-## 免责声明
+## 免责声明与 MFi 授权边界
 
-- 本项目为非官方、未经 Apple 认证的开源实验性软件，与 Apple Inc. 或任何汽车厂商无关联。
-- CarPlay、iPhone 为 Apple Inc. 的注册商标。
+- 本项目为非官方、未经 Apple 认证的开源实验性软件，与 Apple Inc. 或任何汽车厂商无关联；CarPlay、iPhone 为 Apple Inc. 的注册商标。
+- **MFi 认证材料与开源许可分离**：公开源码及对应源码归档不包含任何 MFi 配件私钥或证书（`identity.pk8` / `certificate.p7b`）。开源许可证仅覆盖源代码本身，不构成 Apple MFi 认证或第三方认证材料的复制/分发授权；任何自行注入并分发独立安装包的使用者应自行确保对所嵌入认证材料拥有合法使用权。
 - 请务必在**停车安全状态**下安装、配置和调试本软件，行车过程中请严格遵守当地交通法规，安全驾驶责任由驾驶者自行承担。
 
 ---
 
-## 开源协议
+## 开源协议与版权边界
 
-本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源，详见 [LICENSE](LICENSE)。
-上游组件分别保留其原始开源协议，详见 [LICENSES/](LICENSES/) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+CarPlayLegacy44 是基于多个开源项目开发的独立衍生项目，依据 **GNU AGPL-3.0 第 13 条** 及相关许可证条款将兼容的开源组件整合发布：
+
+- **CarPlayLegacy44 整体及 CarLink 衍生部分**：GNU Affero General Public License v3.0（[LICENSE](LICENSE) / [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt)）
+- **DiPlay / DiPlay Geely 4.3/4.4 / xcertplay 核心代码**：GNU General Public License v3.0（[LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)）
+- **JmDNS（修改版）/ AndroidX / Kotlin**：Apache License 2.0（[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)）
+- **Concentus**：BSD 3-Clause License（[LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt)）
+- **Bouncy Castle / SLF4J**：MIT License（[LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt)、[LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt)）
+
+各第三方组件保留其原始版权与许可证，不被重新授权为 AGPL-3.0。每个正式发布的 Release APK 均关联固定 Git Tag 的完整对应源码，且 APK 内置全部运行时许可证原文与无担保声明。本软件按“现状”提供，不附带任何明示或暗示的担保。

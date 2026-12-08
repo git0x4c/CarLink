@@ -25,8 +25,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Reject credential files in public source
-        run: python3 scripts/check_public_tree.py
+      - name: Reject credential files in public source & verify license compliance
+        run: |
+          python3 scripts/check_public_tree.py
+          python3 scripts/check_compliance.py
 
       - name: Set up JDK 17 (API 19 Robolectric toolchain)
         uses: actions/setup-java@v4
@@ -68,8 +70,10 @@ jobs:
       - name: Build source-only Debug APK
         run: sh scripts/build.sh debug
 
-      - name: Audit Debug APK for Dalvik / API 19 compatibility
-        run: sh scripts/build.sh audit mobile/build/outputs/apk/debug/mobile-debug.apk
+      - name: Audit Debug APK for Dalvik / API 19 & bundled licenses
+        run: |
+          sh scripts/build.sh audit mobile/build/outputs/apk/debug/mobile-debug.apk
+          python3 scripts/check_compliance.py --apk mobile/build/outputs/apk/debug/mobile-debug.apk
 
       - name: Upload source-only Debug APK
         uses: actions/upload-artifact@v4

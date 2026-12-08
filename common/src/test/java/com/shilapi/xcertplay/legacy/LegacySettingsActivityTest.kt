@@ -37,6 +37,12 @@ class LegacySettingsActivityTest {
         )
         assertEquals(true, texts.any { it == "CarPlayLegacy44" })
         assertTrue("settings must credit upstream authors: $texts", texts.any { it.contains("CarLink") && it.contains("DiPlay") })
+        assertTrue("settings must expose open-source licenses viewer: $texts", texts.any { it == "开源许可证与法律声明" })
+        for (entry in LegacyOpenSourceLicenses.entries) {
+            val content = LegacyOpenSourceLicenses.readText(app, entry)
+            assertTrue("bundled license ${entry.assetPath} must be readable: $content", content.length > 100)
+            assertTrue("bundled license ${entry.assetPath} must not fail to load", !content.startsWith("无法读取内置许可文件"))
+        }
         controller.pause().stop().destroy()
     }
 

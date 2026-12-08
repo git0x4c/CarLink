@@ -10,6 +10,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Notice of modifications (Apache-2.0 Section 4(b)):
+ * Modified from upstream JmDNS 3.6.3 for Android 4.3/4.4 (API 18/19) compatibility
+ * in openMulticastSocket() (create unbound socket, enable SO_REUSEADDR, then bind).
  */
 package javax.jmdns.impl;
 

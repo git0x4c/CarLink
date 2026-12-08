@@ -185,13 +185,24 @@ def build_release_notes(
                 "",
             ])
 
+    commit_sha = run_git("rev-parse", "HEAD") or "unknown"
+    repo_url = "https://github.com/git0x4c/CarPlayLegacy44"
     lines.extend([
+        "## Corresponding Source & Open-Source Compliance",
+        "",
+        f"- **Exact Commit**: `{commit_sha}`",
+        f"- **Corresponding Source (`.tar.gz`)**: {repo_url}/archive/refs/tags/{tag}.tar.gz",
+        f"- **Corresponding Source (`.zip`)**: {repo_url}/archive/refs/tags/{tag}.zip",
+        "- **In-App Legal Notices**: Complete verbatim license texts (`AGPL-3.0`, `GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`, `MIT`) and `THIRD_PARTY_NOTICES` are bundled inside the APK (`Settings → 关于 → 开源许可证与法律声明`).",
+        "- **MFi Separation**: Public source archives contain **no** MFi accessory credentials (`identity.pk8` / `certificate.p7b`). Open-source licenses apply only to the source code and do not grant Apple MFi certification or third-party credential redistribution rights.",
+        "",
         "## Installation & Attribution",
         "",
         "- Install guide (Android 4.4.2): [docs/INSTALL-4.4.2.md](docs/INSTALL-4.4.2.md)",
         "- Car test checklist: [docs/CAR-TEST.md](docs/CAR-TEST.md)",
         "- Built on [CarLink](https://github.com/F-e-n-y-x/CarLink), "
         "[DiPlay](https://github.com/shihabal3amri/DiPlay), "
+        "DiPlay Geely Android 4.3/4.4 port (`xikai6282`), "
         "[xcertplay](https://github.com/shilapi/xcertplay), and "
         "[JmDNS](https://github.com/jmdns/jmdns) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).",
         "",
