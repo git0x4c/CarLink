@@ -17,5 +17,5 @@ Please include:
 
 ## Known & Intended Behavior
 
-- **No MFi credentials in Git**: Source builds and CI builds contain no CarPlay accessory identity (`rejectBundledCredentials` enforces this at build time). Offline MFi assets are supplied locally by the builder via `DIPLAY_AUTH_ASSETS_DIR` and are never committed to the repository.
+- **No MFi credentials in Git (and binary extractability notice)**: Source builds, source archives, and CI builds contain no CarPlay accessory identity (`scripts/check_public_tree.py` and `rejectBundledCredentials` enforce this). Any standalone APK built with `DIPLAY_AUTH_ASSETS_DIR` embeds those files in `assets/offline-mfi/`, where anyone with the APK can extract them (R8 does not encrypt APK assets). Treat any such material strictly as experimental non-certified identity, never as a personal secret, and verify your right to use/distribute it independently of open-source licenses.
 - **Diagnostic reports**: `LegacyDiagnosticExport` redacts SSIDs, passphrases, and hardware/MAC addresses before writing a report, but reports still describe device models, Android build strings, and connection timelines. Review exported `.txt` files before posting them publicly.

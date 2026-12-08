@@ -83,6 +83,8 @@ git push origin v0.1.7
 2. **版本校验**：校验 tag `vX.Y.Z` 与 `mobile/build.gradle.kts` 中的 `versionName` 一致；
 3. **测试门禁**：运行 JVM 单元测试（`:shared` + `:common`）与 Android 4.4（API 19）Robolectric 冒烟测试；
 4. **独立 Release 构建与审计**：从 Secrets 解码 MFi 资产与 Release 签名密钥，执行 `sh scripts/build.sh release`，自动生成 `.apk` 与 `.sha256`，并通过 `scripts/audit-api19.py` 核验 DEX `035`、单 DEX 方法数、32 位 `armeabi-v7a` 动态库（含 `liblegacy_fast.so`）与 `assets/offline-mfi/*`；
-5. **自动生成 Release Changelog**：调用 [scripts/generate-changelog.py](../scripts/generate-changelog.py) 合并 `CHANGELOG.md` 对应版本说明、自上个 Tag 以来的分类提交记录、APK 文件大小 / SHA-256 与 API 19 审计摘要；
-6. **发布 GitHub Release**：自动上传 `CarPlayLegacy44-<version>-ARMv7.apk` 与 `.sha256` 并写入生成的 Changelog；
+5. **打包对应源码归档与自动生成 Release Changelog**：通过 `git archive` 生成不含任何密钥的 `CarPlayLegacy44-<tag>-source.tar.gz` 及 `.sha256`，并调用 [scripts/generate-changelog.py](../scripts/generate-changelog.py) 合并 `CHANGELOG.md` 对应版本说明、自上个 Tag 以来的分类提交记录、APK 体积/SHA-256、对应源码链接、API 19 审计摘要与实验性 MFi 材料说明；
+6. **发布 GitHub Release**：自动上传 `CarPlayLegacy44-<version>-ARMv7.apk`、`.apk.sha256`、`CarPlayLegacy44-<tag>-source.tar.gz` 与 `.source.tar.gz.sha256` 并写入生成的 Release Notes；
 7. **清理临时文件**：无论成功或失败均立即删除 `$RUNNER_TEMP` 中解码出的临时文件。
+
+> **关于 MFi 材料分发的重要提示**：不提交 Git 与不随二进制分发是两个独立问题。任何通过 `DIPLAY_AUTH_ASSETS_DIR` 注入构建的独立 Release APK 都会在 `assets/offline-mfi/` 中包含实验性身份材料，获取 APK 的任何人均可提取（R8 不会加密 APK 资源）。请在公开分发独立 Release APK 前自行确认该材料的来源与合法使用/分发范围。

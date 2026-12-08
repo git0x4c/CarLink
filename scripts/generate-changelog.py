@@ -120,6 +120,7 @@ def human_size(size_bytes: int) -> str:
 def build_release_notes(
     tag: str,
     apk_path: Path | None,
+    source_archive_path: Path | None,
     audit_path: Path | None,
     signing_mode: str,
 ) -> str:
@@ -187,14 +188,26 @@ def build_release_notes(
 
     commit_sha = run_git("rev-parse", "HEAD") or "unknown"
     repo_url = "https://github.com/git0x4c/CarPlayLegacy44"
-    lines.extend([
-        "## Corresponding Source & Open-Source Compliance",
+    source_lines = [
+        "## Source Code & Open-Source Compliance",
         "",
-        f"- **Exact Commit**: `{commit_sha}`",
-        f"- **Corresponding Source (`.tar.gz`)**: {repo_url}/archive/refs/tags/{tag}.tar.gz",
-        f"- **Corresponding Source (`.zip`)**: {repo_url}/archive/refs/tags/{tag}.zip",
-        "- **In-App Legal Notices**: Complete verbatim license texts (`AGPL-3.0`, `GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`, `MIT`) and `THIRD_PARTY_NOTICES` are bundled inside the APK (`Settings → 关于 → 开源许可证与法律声明`).",
-        "- **MFi Separation**: Public source archives contain **no** MFi accessory credentials (`identity.pk8` / `certificate.p7b`). Open-source licenses apply only to the source code and do not grant Apple MFi certification or third-party credential redistribution rights.",
+        f"- **Source code**: {repo_url}/tree/{tag}",
+        f"- **Exact commit**: `{commit_sha}`",
+    ]
+    if source_archive_path and source_archive_path.is_file():
+        src_sha = sha256_file(source_archive_path)
+        source_lines.append(
+            f"- **Corresponding Source archive**: `{source_archive_path.name}` (SHA-256: `{src_sha}`)"
+        )
+    else:
+        source_lines.append(
+            f"- **Corresponding Source archive**: {repo_url}/archive/refs/tags/{tag}.tar.gz"
+        )
+    source_lines.extend([
+        "- **License**: GNU AGPL-3.0 (combined with GPL-3.0 components under GPL-3.0 Section 13 and Apache-2.0 / BSD-3-Clause / MIT components under their respective licenses)",
+        f"- **Third-party licenses**: [THIRD_PARTY_NOTICES.md]({repo_url}/blob/{tag}/THIRD_PARTY_NOTICES.md)",
+        "- **In-App Legal Notices**: Complete verbatim license texts (`AGPL-3.0`, `GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`, `MIT`) and `THIRD_PARTY_NOTICES` are bundled inside the APK (`设置 → 关于 → 开源许可证与法律声明`).",
+        "- **Experimental MFi Material Notice**: Public source trees and source archives contain **no** MFi credentials. Standalone Release APKs built with `DIPLAY_AUTH_ASSETS_DIR` embed experimental non-certified identity assets (`assets/offline-mfi/`) that are extractable from the APK by design and do **not** represent official Apple MFi certification. Open-source licenses cover only the source code and do not grant third-party credential redistribution rights.",
         "",
         "## Installation & Attribution",
         "",
@@ -207,6 +220,7 @@ def build_release_notes(
         "[JmDNS](https://github.com/jmdns/jmdns) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).",
         "",
     ])
+    lines.extend(source_lines)
     return "\n".join(lines)
 
 
@@ -259,6 +273,7 @@ def main() -> int:
     group.add_argument("--release-notes", metavar="TAG", help="Generate release notes for TAG (e.g. v0.1.7)")
     group.add_argument("--update-changelog", metavar="VERSION", help="Update CHANGELOG.md for VERSION (e.g. 0.1.8)")
     parser.add_argument("--apk", type=Path, help="Path to built release APK")
+    parser.add_argument("--source-archive", type=Path, help="Path to Corresponding Source .tar.gz archive")
     parser.add_argument("--audit", type=Path, help="Path to audit-api19.py text output")
     parser.add_argument("--signing", default="release", choices=["release", "debug"], help="APK signing mode")
     parser.add_argument("--output", type=Path, help="Write release notes to file instead of stdout")
@@ -268,7 +283,13 @@ def main() -> int:
         update_changelog(args.update_changelog.lstrip("vV"))
         return 0
 
-    notes = build_release_notes(args.release_notes, args.apk, args.audit, args.signing)
+    notes = build_release_notes(
+        args.release_notes,
+        args.apk,
+        args.source_archive,
+        args.audit,
+        args.signing,
+    )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(notes, encoding="utf-8")

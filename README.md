@@ -120,7 +120,7 @@ CarPlayLegacy44/
 ├── jmdns/                  # 定制 JmDNS 3.6.3（修复 Android 4.3/4.4 组播 Socket 顺序）
 ├── scripts/                # build.sh 构建封装 & audit-api19.py Dalvik/API 19 审计脚本
 ├── docs/                   # 安装指南、实车验证清单、架构文档
-├── LICENSES/               # 上游完整协议文本（GPL-3.0、Apache-2.0）
+├── LICENSES/               # 完整运行时开源协议原文（AGPL-3.0、GPL-3.0、Apache-2.0、BSD-3-Clause、MIT）
 ├── THIRD_PARTY_NOTICES.md  # 原作者与第三方组件致谢声明
 └── LICENSE                 # GNU AGPL-3.0 协议
 ```
@@ -148,19 +148,20 @@ CarPlayLegacy44/
 ## 免责声明与 MFi 授权边界
 
 - 本项目为非官方、未经 Apple 认证的开源实验性软件，与 Apple Inc. 或任何汽车厂商无关联；CarPlay、iPhone 为 Apple Inc. 的注册商标。
-- **MFi 认证材料与开源许可分离**：公开源码及对应源码归档不包含任何 MFi 配件私钥或证书（`identity.pk8` / `certificate.p7b`）。开源许可证仅覆盖源代码本身，不构成 Apple MFi 认证或第三方认证材料的复制/分发授权；任何自行注入并分发独立安装包的使用者应自行确保对所嵌入认证材料拥有合法使用权。
+- **MFi 认证材料与开源许可分离**：公开源码及对应源码归档不包含任何 MFi 配件私钥或证书（`identity.pk8` / `certificate.p7b`）。需要明确区分「不提交到 Git」与「不随二进制分发」：任何通过 `DIPLAY_AUTH_ASSETS_DIR` 构建的独立 APK 都会在 `assets/offline-mfi/` 中嵌入相关实验性身份材料，任何获取该 APK 的人均可提取（R8 混淆不会加密资源文件），因此绝不应将其视为个人私密凭证。开源许可证仅覆盖源代码本身，不代表 Apple MFi 官方认证，也不授予第三方认证材料的分发权；发布独立包前请自行核实材料来源与授权范围。
 - 请务必在**停车安全状态**下安装、配置和调试本软件，行车过程中请严格遵守当地交通法规，安全驾驶责任由驾驶者自行承担。
 
 ---
 
 ## 开源协议与版权边界
 
-CarPlayLegacy44 是基于多个开源项目开发的独立衍生项目，依据 **GNU AGPL-3.0 第 13 条** 及相关许可证条款将兼容的开源组件整合发布：
+CarPlayLegacy44 是基于多个开源项目开发的独立衍生项目，各组件遵循各自原有的开源许可证与兼容规则整合发布：
 
 - **CarPlayLegacy44 整体及 CarLink 衍生部分**：GNU Affero General Public License v3.0（[LICENSE](LICENSE) / [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt)）
-- **DiPlay / DiPlay Geely 4.3/4.4 / xcertplay 核心代码**：GNU General Public License v3.0（[LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)）
-- **JmDNS（修改版）/ AndroidX / Kotlin**：Apache License 2.0（[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)）
-- **Concentus**：BSD 3-Clause License（[LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt)）
-- **Bouncy Castle / SLF4J**：MIT License（[LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt)、[LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt)）
+- **DiPlay / DiPlay Geely 4.3/4.4 / xcertplay 核心代码**：GNU General Public License v3.0（[LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)）——依据 **GNU GPL-3.0 第 13 条**（及 AGPL-3.0 第 13 条）明确允许与 AGPL-3.0 作品组合发布，详见 [GNU 官方 FAQ](https://www.gnu.org/licenses/gpl-faq.html#AGPLGPL)
+- **JmDNS（修改版）/ AndroidX / Kotlin**：Apache License 2.0（[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)）——依据 Apache-2.0 与 GPLv3 兼容性规则，并保留版权、修改声明与许可原文
+- **Concentus**：BSD 3-Clause License（[LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt)）——依据宽松许可条款与 GPLv3 兼容性，保留版权与免责声明
+- **Bouncy Castle / SLF4J**：MIT License（[LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt)、[LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt)）——依据 MIT 条款与 GPLv3 兼容性，保留原始版权声明
+- **测试专用依赖（JUnit 4 / Robolectric）**：仅用于开发与测试，不打包进发布的运行时 APK
 
-各第三方组件保留其原始版权与许可证，不被重新授权为 AGPL-3.0。每个正式发布的 Release APK 均关联固定 Git Tag 的完整对应源码，且 APK 内置全部运行时许可证原文与无担保声明。本软件按“现状”提供，不附带任何明示或暗示的担保。
+各第三方组件保留其原始版权与许可证，不被重新授权为 AGPL-3.0。每个正式发布的 Release APK 均关联固定 Git Tag 及对应源码归档（`CarPlayLegacy44-vX.Y.Z-source.tar.gz`），且 APK 内置全部运行时许可证原文与无担保声明。本软件按“现状”提供，不附带任何明示或暗示的担保。

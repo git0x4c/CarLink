@@ -2,7 +2,7 @@
 
 **CarPlayLegacy44** is an independent derivative open-source project maintained by **git0x4c**, dedicated to stable wireless CarPlay on Android 4.3 / 4.4 (API 18/19, Dalvik, 32-bit ARM) head units.
 
-This project combines compatible open-source components under **GNU AGPL-3.0 Section 13** and the respective licenses of each component. Original copyright notices, git history, and individual third-party licenses are preserved intact; third-party components are **not** relicensed under AGPL-3.0.
+This project incorporates and modifies multiple open-source components under their respective licenses. Original copyright notices, git history, and individual third-party licenses are preserved intact; third-party components are **not** relicensed under AGPL-3.0.
 
 ---
 
@@ -79,7 +79,16 @@ The following libraries are declared under `compileOnly` or `testImplementation`
 
 ## 4. License Compatibility, Corresponding Source & MFi Separation
 
-- **AGPL-3.0 & GPL-3.0 Combination**: Under **GNU AGPL-3.0 Section 13**, AGPL-3.0 code (CarLink derivative parts) may be combined with GPL-3.0 code (DiPlay, xcertplay) and permissive-licensed libraries (Apache-2.0, BSD-3-Clause, MIT) into a single combined application. AGPL-3.0 continues to govern the AGPL-covered parts and CarPlayLegacy44 additions; GPL-3.0 continues to govern the GPL-covered parts; permissive libraries keep their original licenses.
-- **Corresponding Source**: Every official GitHub Release APK corresponds to a tagged Git commit (`vX.Y.Z`) containing the complete source code, C/JNI sources, and Gradle/NDK build scripts required to rebuild the application.
+CarPlayLegacy44 incorporates and modifies multiple open-source components under their respective licenses:
+
+- **AGPL-3.0 / GPL-3.0 compatibility**: **GNU GPL-3.0 Section 13** (and reciprocally AGPL-3.0 Section 13) explicitly permits combining GPL-3.0-covered works (DiPlay, DiPlay Geely Android 4.3/4.4 port, xcertplay) with AGPL-3.0-covered works (CarLink derivative parts and CarPlayLegacy44 additions) into a single combined work. The respective license terms continue to apply to the portions covered by each license. (AGPL-3.0 Section 13 additionally governs remote network interaction obligations if the software is ever offered as a network service.)
+- **Apache-2.0**: Apache-2.0 is compatible with GPLv3, subject to retaining applicable copyright notices, license terms, prominent modification notices (Apache-2.0 Section 4(b)), and applicable `NOTICE` attributions.
+- **BSD-3-Clause / MIT**: These permissive licenses allow modification and binary redistribution subject to retaining their respective copyright notices, license conditions, and disclaimers.
+- **EPL-1.0 / MIT test dependencies**: `junit:junit` (EPL-1.0) and `org.robolectric:robolectric` (MIT) are test-only dependencies and are not bundled into the distributed runtime APK.
+- **Official GNU reference**: https://www.gnu.org/licenses/gpl-faq.html#AGPLGPL
+
+The main repository license is **GNU AGPL-3.0**. Third-party components retain their original licenses and copyright notices. Complete license texts and applicable notices are provided in `LICENSE`, `LICENSES/`, this document, and inside every built APK (`assets/licenses/`).
+
+- **Corresponding Source**: Every official GitHub Release APK corresponds to a tagged Git commit (`vX.Y.Z`) and its accompanying Corresponding Source archive (`CarPlayLegacy44-vX.Y.Z-source.tar.gz`) containing the complete source code, modified third-party sources, C/JNI sources, and Gradle/NDK build scripts required to rebuild the application.
 - **No Warranty**: This program is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See GNU AGPL-3.0 and GNU GPL-3.0 for details.
-- **MFi Authentication Materials**: Public source builds intentionally contain **no** MFi private keys or certificates (`identity.pk8`, `certificate.p7b`). Open-source licenses apply only to the source code and do not grant Apple MFi certification or third-party credential redistribution rights.
+- **MFi Authentication Materials (Separate from Open-Source Licensing)**: Public source trees and source archives intentionally contain **no** MFi private keys or certificates (`identity.pk8`, `certificate.p7b`). However, any standalone APK built with `DIPLAY_AUTH_ASSETS_DIR` embeds those files in `assets/offline-mfi/`, where they are extractable by anyone who obtains the APK (R8 obfuscation does not protect APK assets). Such materials are experimental only, do **not** represent official Apple MFi certification, and must not be treated as personal secrets. Open-source licenses apply only to the source code and do not grant rights to distribute third-party authentication credentials; anyone publishing standalone APKs must independently verify their authorization to use or distribute any embedded materials.

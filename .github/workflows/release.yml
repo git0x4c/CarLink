@@ -164,11 +164,22 @@ jobs:
           unzip -l "$apk" | grep -q "assets/offline-mfi/certificate.p7b"
           unzip -l "$apk" | grep -q "lib/armeabi-v7a/liblegacy_fast.so"
 
+      - name: Package Corresponding Source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          src_tar="dist/CarPlayLegacy44-${tag}-source.tar.gz"
+          git archive --format=tar.gz --prefix="CarPlayLegacy44-${tag}/" HEAD -o "$src_tar"
+          sha256sum "$src_tar" > "${src_tar}.sha256"
+          test -s "$src_tar"
+
       - name: Generate Release Changelog
         run: |
           python3 scripts/generate-changelog.py \
             --release-notes "${{ steps.meta.outputs.tag }}" \
             --apk "${{ steps.meta.outputs.apk }}" \
+            --source-archive "dist/CarPlayLegacy44-${{ steps.meta.outputs.tag }}-source.tar.gz" \
             --audit dist/audit-api19.txt \
             --signing "${{ steps.secrets.outputs.signing_mode }}" \
             --output dist/release-notes.md
@@ -184,6 +195,8 @@ jobs:
           files: |
             ${{ steps.meta.outputs.apk }}
             ${{ steps.meta.outputs.apk }}.sha256
+            dist/CarPlayLegacy44-${{ steps.meta.outputs.tag }}-source.tar.gz
+            dist/CarPlayLegacy44-${{ steps.meta.outputs.tag }}-source.tar.gz.sha256
 
       - name: Clean up decoded secrets from runner temp
         if: always()

@@ -9,11 +9,24 @@ Checks:
      under assets/licenses/ for offline in-app display and binary redistribution compliance.
 """
 import argparse
+import re
 import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+GRADLE_BUILD_FILES = [
+    "mobile/build.gradle.kts",
+    "common/build.gradle.kts",
+    "shared/build.gradle",
+    "jmdns/build.gradle",
+]
+
+RUNTIME_DEP_RE = re.compile(
+    r'^\s*(?:implementation|api)\s*\(?\s*["\']([a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+):([^"\']+)["\']',
+    re.MULTILINE,
+)
 
 REQUIRED_LICENSE_FILES = [
     "AGPL-3.0.txt",
@@ -74,6 +87,28 @@ def check_source_tree() -> list[str]:
         for kw in REQUIRED_NOTICES_KEYWORDS:
             if kw not in text:
                 errors.append(f"THIRD_PARTY_NOTICES.md missing required attribution keyword: {kw}")
+        if "GPL-3.0 Section 13" not in text:
+            errors.append("THIRD_PARTY_NOTICES.md must cite GPL-3.0 Section 13 for AGPL/GPL combination")
+
+        # Verify every declared runtime Maven dependency in Gradle build files is documented.
+        for rel in GRADLE_BUILD_FILES:
+            build_path = ROOT / rel
+            if not build_path.is_file():
+                continue
+            for match in RUNTIME_DEP_RE.finditer(build_path.read_text(encoding="utf-8")):
+                coord, version = match.group(1), match.group(2)
+                group, artifact = coord.split(":", 1)
+                # Allow grouped notation like androidx.media3:media3-{exoplayer,exoplayer-hls,ui}:1.11.1
+                grouped_ok = (
+                    group == "androidx.media3"
+                    and artifact.startswith("media3-")
+                    and "androidx.media3:media3-" in text
+                    and artifact.removeprefix("media3-") in text
+                )
+                if f"{coord}:{version}" not in text and not grouped_ok:
+                    errors.append(
+                        f"Runtime Gradle dependency {coord}:{version} (in {rel}) is not documented in THIRD_PARTY_NOTICES.md"
+                    )
 
     jmdns_meta_license = ROOT / "jmdns/src/main/resources/META-INF/LICENSE"
     if not jmdns_meta_license.is_file():

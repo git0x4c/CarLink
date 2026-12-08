@@ -32,12 +32,11 @@ internal object LegacyOpenSourceLicenses {
     const val LEGAL_NOTICE_SUMMARY: String =
         "CarPlayLegacy44 是基于 CarLink（AGPL-3.0）、DiPlay（GPL-3.0）、xcertplay（GPL-3.0）" +
             "及 JmDNS / Concentus / Bouncy Castle / SLF4J / AndroidX 等开源项目开发的独立衍生项目，由 git0x4c 维护。\n\n" +
-            "【许可证边界】\n" +
+            "【许可证边界与兼容依据】\n" +
             "• CarPlayLegacy44 整体及 CarLink 衍生部分：GNU AGPL-3.0\n" +
-            "• DiPlay / xcertplay 核心引擎：GNU GPL-3.0（依据 AGPL-3.0 第 13 条兼容组合）\n" +
-            "• JmDNS（含 Android 4.3/4.4 适配修改）/ AndroidX / Kotlin：Apache-2.0\n" +
-            "• Concentus：BSD-3-Clause\n" +
-            "• Bouncy Castle / SLF4J：MIT\n" +
+            "• DiPlay / DiPlay Geely 4.3/4.4 / xcertplay 核心引擎：GNU GPL-3.0（依据 GPL-3.0 第 13 条明确允许与 AGPL-3.0 作品组合）\n" +
+            "• JmDNS（含 Android 4.3/4.4 修改声明）/ AndroidX / Kotlin：Apache-2.0（与 GPLv3 兼容）\n" +
+            "• Concentus：BSD-3-Clause；Bouncy Castle / SLF4J：MIT（宽松许可，与 GPLv3 兼容）\n" +
             "各第三方组件保留其原始版权与许可证，不被重新授权为 AGPL-3.0。\n\n" +
             "【对应源码】\n" +
             "https://github.com/git0x4c/CarPlayLegacy44\n" +

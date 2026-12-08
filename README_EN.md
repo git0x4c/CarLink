@@ -104,7 +104,7 @@ CarPlayLegacy44/
 ├── jmdns/                  # Vendored JmDNS 3.6.3 with Android 4.3/4.4 multicast fixes
 ├── scripts/                # build.sh wrapper & audit-api19.py Dalvik/API-19 auditor
 ├── docs/                   # Architecture, installation, and car-test checklists
-├── LICENSES/               # Upstream license texts (GPL-3.0, Apache-2.0)
+├── LICENSES/               # Complete runtime license texts (AGPL-3.0, GPL-3.0, Apache-2.0, BSD-3-Clause, MIT)
 ├── THIRD_PARTY_NOTICES.md  # Full upstream credits & third-party licenses
 └── LICENSE                 # GNU AGPL-3.0 license
 ```
@@ -128,19 +128,20 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/](LICENSES/) 
 ## Disclaimer & MFi Separation
 
 - This is an unofficial, uncertified open-source experimental project and is not affiliated with Apple Inc. or any vehicle manufacturer. CarPlay and iPhone are registered trademarks of Apple Inc.
-- **MFi Authentication Separation**: Public source archives intentionally contain no MFi private keys or certificates (`identity.pk8` / `certificate.p7b`). Open-source licenses govern only the source code and do not grant Apple MFi certification or third-party credential redistribution rights.
+- **MFi Authentication Separation**: Public source trees and source archives intentionally contain no MFi private keys or certificates (`identity.pk8` / `certificate.p7b`). Note the distinction between "not in Git" and "not in binary": any standalone APK built with `DIPLAY_AUTH_ASSETS_DIR` embeds those experimental assets in `assets/offline-mfi/`, where anyone with the APK can extract them (R8 does not encrypt APK assets). They do **not** represent official Apple MFi certification and must not be treated as personal secrets. Open-source licenses govern only the source code and do not grant rights to redistribute third-party credentials.
 - Always install, configure, and test while parked, and obey all local driving laws.
 
 ---
 
 ## License & Boundaries
 
-CarPlayLegacy44 combines compatible open-source components under **GNU AGPL-3.0 Section 13** and each component's respective license:
+CarPlayLegacy44 incorporates and modifies multiple open-source components under their respective licenses:
 
 - **CarPlayLegacy44 & CarLink derivative parts**: GNU AGPL-3.0 ([LICENSE](LICENSE) / [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt))
-- **DiPlay / DiPlay Geely Android 4.3/4.4 / xcertplay core**: GNU GPL-3.0 ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt))
-- **JmDNS (modified) / AndroidX / Kotlin**: Apache-2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
-- **Concentus**: BSD-3-Clause ([LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt))
-- **Bouncy Castle / SLF4J**: MIT ([LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt), [LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt))
+- **DiPlay / DiPlay Geely Android 4.3/4.4 / xcertplay core**: GNU GPL-3.0 ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)) — explicitly combinable with AGPL-3.0 under **GNU GPL-3.0 Section 13** (and AGPL-3.0 Section 13); see the [GNU License FAQ](https://www.gnu.org/licenses/gpl-faq.html#AGPLGPL)
+- **JmDNS (modified) / AndroidX / Kotlin**: Apache-2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) — GPLv3-compatible with retained copyright, license, and modification notices
+- **Concentus**: BSD-3-Clause ([LICENSES/BSD-3-Clause-Concentus.txt](LICENSES/BSD-3-Clause-Concentus.txt)) — permissive, GPLv3-compatible with retained copyright and disclaimer
+- **Bouncy Castle / SLF4J**: MIT ([LICENSES/MIT-BouncyCastle.txt](LICENSES/MIT-BouncyCastle.txt), [LICENSES/MIT-SLF4J.txt](LICENSES/MIT-SLF4J.txt)) — permissive, GPLv3-compatible with retained copyright notices
+- **Test-only dependencies (JUnit 4 / Robolectric)**: Used only during development/testing and not bundled in the runtime APK
 
-Third-party components retain their original copyrights and licenses and are not relicensed under AGPL-3.0. Every official Release APK maps to an exact Git tag containing its full Corresponding Source and embeds verbatim runtime license texts and warranty disclaimers inside the APK. Distributed **WITHOUT ANY WARRANTY**.
+Third-party components retain their original copyrights and licenses and are not relicensed under AGPL-3.0. Every official Release APK maps to an exact Git tag and Corresponding Source archive (`CarPlayLegacy44-vX.Y.Z-source.tar.gz`) and embeds verbatim runtime license texts and warranty disclaimers inside the APK. Distributed **WITHOUT ANY WARRANTY**.
