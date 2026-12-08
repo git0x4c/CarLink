@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Android 4.4.2 Installation Guide
-    url: https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/INSTALL-4.4.2.md
+    url: https://github.com/git0x4c/CarPlayLegacy44/blob/main/docs/INSTALL-4.4.2.md
     about: Step-by-step installation and troubleshooting for Android 4.4 head units.
   - name: Security Policy
-    url: https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/SECURITY.md
+    url: https://github.com/git0x4c/CarPlayLegacy44/blob/main/SECURITY.md
     about: Please report security vulnerabilities privately instead of opening a public issue.

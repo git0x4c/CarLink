@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈！提交前请先查看 [安装指南](https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/INSTALL-4.4.2.md) 与 [实车验证清单](https://github.com/git0x4c/CarLink/blob/spike/legacy-api19/docs/CAR-TEST.md)。
+        感谢反馈！提交前请先查看 [安装指南](https://github.com/git0x4c/CarPlayLegacy44/blob/main/docs/INSTALL-4.4.2.md) 与 [实车验证清单](https://github.com/git0x4c/CarPlayLegacy44/blob/main/docs/CAR-TEST.md)。
         **请勿在 Issue 中粘贴 Wi-Fi/热点密码或任何 MFi 证书/私钥。**
   - type: input
     id: version
