@@ -50,6 +50,7 @@
 - [Android 4.4.2 车机安装指南](docs/INSTALL-4.4.2.md)
 - [实车验证与排障清单](docs/CAR-TEST.md)
 - [项目架构与 API 19 兼容性说明](docs/ARCHITECTURE.md)
+- [GitHub Actions 自动发布与 Changelog 生成指南](docs/RELEASING.md)
 
 ### 首次使用三步走
 

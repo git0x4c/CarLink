@@ -46,6 +46,7 @@ Forked from [F-e-n-y-x/CarLink](https://github.com/F-e-n-y-x/CarLink) (built on 
 ## Documentation
 
 - [Architecture & API 19 Invariants](docs/ARCHITECTURE.md)
+- [Automated GitHub Actions Releasing & Changelog Guide (ZH)](docs/RELEASING.md)
 - [Android 4.4.2 Installation Guide (ZH)](docs/INSTALL-4.4.2.md)
 - [In-Car Verification Checklist (ZH)](docs/CAR-TEST.md)
 - [Third-Party Notices & Upstream Attribution](THIRD_PARTY_NOTICES.md)

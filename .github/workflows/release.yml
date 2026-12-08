@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (leave empty to use v<versionName> from mobile/build.gradle.kts)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+      draft:
+        description: "Create as draft release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build Standalone ARMv7 Release APK & Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout (full history for changelog)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject credential files in public source
+        run: python3 scripts/check_public_tree.py
+
+      - name: Resolve version and validate tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(awk -F'"' '/versionName =/ {print $2; exit}' mobile/build.gradle.kts)
+          if [ -z "$ver" ]; then
+            echo "Failed to read versionName from mobile/build.gradle.kts" >&2
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+            expected="v${ver}"
+            if [ "$tag" != "$expected" ]; then
+              echo "Tag ($tag) does not match mobile/build.gradle.kts versionName ($expected)." >&2
+              echo "Update versionName or run scripts/release.sh before tagging." >&2
+              exit 1
+            fi
+          else
+            tag="${{ inputs.tag }}"
+            if [ -z "$tag" ]; then
+              tag="v${ver}"
+            fi
+          fi
+
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "apk=dist/CarPlayLegacy44-${ver}-ARMv7.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17 (API 19 Robolectric toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up JDK 25 (Gradle daemon)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Android SDK & NDK r23c (APP_PLATFORM=android-18)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >
+            platform-tools
+            platforms;android-19
+            platforms;android-37.0
+            ndk;23.2.8568313
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run JVM unit tests (:shared + :common)
+        run: sh scripts/build.sh test
+
+      - name: Run Android 4.4 (API 19) Robolectric smoke test
+        run: sh scripts/build.sh api19
+
+      - name: Decode MFi auth & release signing secrets into RUNNER_TEMP
+        id: secrets
+        shell: bash
+        env:
+          MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
+          MFI_CERTIFICATE_P7B_BASE64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MFI_IDENTITY_PK8_BASE64" ] || [ -z "$MFI_CERTIFICATE_P7B_BASE64" ]; then
+            echo "Missing required GitHub Secrets: MFI_IDENTITY_PK8_BASE64 and MFI_CERTIFICATE_P7B_BASE64." >&2
+            echo "Run scripts/setup-github-secrets.sh locally or add them under Settings -> Secrets -> Actions." >&2
+            exit 1
+          fi
+
+          auth_dir="${RUNNER_TEMP}/mfi"
+          mkdir -p "${auth_dir}/offline-mfi"
+          printf '%s' "$MFI_IDENTITY_PK8_BASE64" | tr -d '\r\n' | base64 --decode > "${auth_dir}/offline-mfi/identity.pk8"
+          printf '%s' "$MFI_CERTIFICATE_P7B_BASE64" | tr -d '\r\n' | base64 --decode > "${auth_dir}/offline-mfi/certificate.p7b"
+          chmod 600 "${auth_dir}/offline-mfi/identity.pk8" "${auth_dir}/offline-mfi/certificate.p7b"
+          test -s "${auth_dir}/offline-mfi/identity.pk8"
+          test -s "${auth_dir}/offline-mfi/certificate.p7b"
+          echo "auth_dir=${auth_dir}" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            ks_path="${RUNNER_TEMP}/release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$ks_path"
+            chmod 600 "$ks_path"
+            test -s "$ks_path"
+            echo "keystore_path=${ks_path}" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=release" >> "$GITHUB_OUTPUT"
+            echo "Using configured release keystore."
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release keystore secrets not fully configured; falling back to runner debug signing."
+          fi
+
+      - name: Build standalone ARMv7 Release APK & audit API 19
+        shell: bash
+        env:
+          DIPLAY_AUTH_ASSETS_DIR: ${{ steps.secrets.outputs.auth_dir }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.secrets.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sh scripts/build.sh release
+          apk="${{ steps.meta.outputs.apk }}"
+          test -f "$apk"
+          test -f "${apk}.sha256"
+          sh scripts/build.sh audit "$apk" | tee dist/audit-api19.txt
+          unzip -l "$apk" | grep -q "assets/offline-mfi/identity.pk8"
+          unzip -l "$apk" | grep -q "assets/offline-mfi/certificate.p7b"
+          unzip -l "$apk" | grep -q "lib/armeabi-v7a/liblegacy_fast.so"
+
+      - name: Generate Release Changelog
+        run: |
+          python3 scripts/generate-changelog.py \
+            --release-notes "${{ steps.meta.outputs.tag }}" \
+            --apk "${{ steps.meta.outputs.apk }}" \
+            --audit dist/audit-api19.txt \
+            --signing "${{ steps.secrets.outputs.signing_mode }}" \
+            --output dist/release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: CarPlayLegacy44 ${{ steps.meta.outputs.tag }}
+          body_path: dist/release-notes.md
+          draft: ${{ inputs.draft || false }}
+          prerelease: ${{ inputs.prerelease || false }}
+          files: |
+            ${{ steps.meta.outputs.apk }}
+            ${{ steps.meta.outputs.apk }}.sha256
+
+      - name: Clean up decoded secrets from runner temp
+        if: always()
+        run: |
+          rm -rf "${RUNNER_TEMP}/mfi" "${RUNNER_TEMP}/release.jks"

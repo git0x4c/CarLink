@@ -1,0 +1,27 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: New Features
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes & Stability
+      labels:
+        - bug
+        - fix
+    - title: Android 4.4 / Performance
+      labels:
+        - api19
+        - performance
+    - title: Documentation & Maintenance
+      labels:
+        - documentation
+        - ci
+        - chore
+    - title: Other Changes
+      labels:
+        - "*"

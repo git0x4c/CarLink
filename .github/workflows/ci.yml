@@ -6,6 +6,10 @@ on:
       - main
       - spike/legacy-api19
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,7 +17,7 @@ concurrency:
 
 jobs:
   verify-api19:
-    name: Unit Tests, API 19 Smoke & Debug APK Audit
+    name: Unit Tests, API 19 Smoke, Lint & Debug APK Audit
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -21,24 +25,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Reject credential files in public source
+        run: python3 scripts/check_public_tree.py
+
       - name: Set up JDK 17 (API 19 Robolectric toolchain)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up JDK 21 (Gradle daemon)
+      - name: Set up JDK 25 (Gradle daemon)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       - name: Set up Android SDK & NDK r23c (APP_PLATFORM=android-18)
         uses: android-actions/setup-android@v3
         with:
           packages: >
+            platform-tools
             platforms;android-19
-            platforms;android-37
+            platforms;android-37.0
             ndk;23.2.8568313
 
       - name: Setup Gradle
@@ -49,6 +57,13 @@ jobs:
 
       - name: Run Android 4.4 (API 19) Robolectric smoke test
         run: sh scripts/build.sh api19
+
+      - name: Verify zero NewApi lint errors
+        run: |
+          ./gradlew :shared:lintReportDebug :common:lintReportDebug
+          newapi_count=$(grep -h '"ruleId": "NewApi"' shared/build/reports/lint-results-debug.sarif common/build/reports/lint-results-debug.sarif | wc -l || true)
+          echo "NewApi count: $newapi_count"
+          test "$newapi_count" -eq 0
 
       - name: Build source-only Debug APK
         run: sh scripts/build.sh debug
