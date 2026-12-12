@@ -4,13 +4,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -31,32 +30,48 @@ import com.shilapi.xcertplay.CarPlayHostActivity
 import com.shilapi.xcertplay.DiPlayBootstrap
 import com.shilapi.xcertplay.DiPlayPreferences
 import com.shilapi.xcertplay.EXTRA_TRANSPORT_WIRELESS
+import com.shilapi.xcertplay.NightModePolicy
 import com.shilapi.xcertplay.compat.systemService
 import com.shilapi.xcertplay.network.CarHotspotReadResult
 import com.shilapi.xcertplay.network.CarHotspotStartResult
 import com.shilapi.xcertplay.network.CarHotspotState
 import com.shilapi.xcertplay.network.CarHotspotStatus
 import com.shilapi.xcertplay.network.CarHotspotTools
+import com.shilapi.xcertplay.orchestration.ManualHotspotValidation
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * CarPlayLegacy44 home screen for Android 4.3 / 4.4+ head units.
+ * CarPlayLegacy44 landscape-first cockpit home screen for Android 4.3 / 4.4+ head units.
  *
- * Built entirely with native Android Views (no Compose) so it runs smoothly on Dalvik / API 18-19.
- * The projection surface stays the engine's [CarPlayHostActivity].
+ * Built entirely with native Android Views (no Compose / Material) so it renders crisply and
+ * reliably on Dalvik / API 18-19. The projection surface remains [CarPlayHostActivity].
  */
 class LegacyHomeActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var statusView: TextView
-    private var hotspotRow: View? = null
+
+    private lateinit var statusDotView: View
+    private lateinit var heroTitleView: TextView
     private lateinit var readinessView: TextView
+    private lateinit var btChipView: TextView
+    private lateinit var hotspotChipView: TextView
+    private lateinit var phoneChipView: TextView
+    private lateinit var audioChipView: TextView
     private lateinit var connectButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var phoneButtonView: Button
+    private lateinit var setupBadgeView: TextView
+    private var hotspotRow: View? = null
+
     private lateinit var autoConnectSwitch: Switch
     private lateinit var autoHotspotSwitch: Switch
     private lateinit var bootSwitch: Switch
+    private lateinit var silentSwitch: Switch
+    private lateinit var carBtAudioSwitch: Switch
+    private lateinit var nightModeValueView: TextView
+    private lateinit var hotspotModeValueView: TextView
+
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carplaylegacy44-home").apply { isDaemon = true }
     }
@@ -69,13 +84,19 @@ class LegacyHomeActivity : Activity() {
     private var autoConnectSteps = 0
     private var authReady = true
     private var guideShown = false
+    private var updatingSwitches = false
+    private var lastRenderedState: HomeRenderState? = null
+
     private val uiScale: Float by lazy {
         when {
-            resources.configuration.screenWidthDp >= 1200 -> 1.35f
-            resources.configuration.screenWidthDp >= 900 -> 1.15f
-            else -> 1f
+            resources.configuration.screenWidthDp >= 1200 -> 1.15f
+            resources.configuration.screenWidthDp >= 900 -> 1.05f
+            else -> 0.96f
         }
     }
+    private val isWideLandscape: Boolean
+        get() = resources.configuration.screenWidthDp >= 700
+
     @Volatile private var snapshot: StatusSnapshot? = null
     private var statusPolling = false
     private val statusPoll = object : Runnable {
@@ -98,6 +119,27 @@ class LegacyHomeActivity : Activity() {
         val phoneBtConnected: Boolean?,
         val readiness: AutoConnectSelfCheck.Readiness,
     )
+
+    private data class HomeRenderState(
+        val sessionRunning: Boolean,
+        val authReady: Boolean,
+        val manualPaused: Boolean,
+        val bluetoothOn: Boolean?,
+        val iPhones: Int?,
+        val hotspotOn: Boolean?,
+        val readiness: AutoConnectSelfCheck.Readiness?,
+        val hotspotMode: WirelessHotspotMode,
+        val profileSaved: Boolean,
+        val phoneAddress: String?,
+        val phoneName: String,
+        val autoConnect: Boolean,
+        val autoStartHotspot: Boolean,
+        val autoStartOnBoot: Boolean,
+        val silentBackground: Boolean,
+        val carBluetoothAudio: Boolean,
+        val nightModePolicy: NightModePolicy,
+    )
+
     private val tick = object : Runnable {
         override fun run() {
             refreshStatus()
@@ -118,7 +160,7 @@ class LegacyHomeActivity : Activity() {
                     if (isFinishing) return@post
                     authReady = ok
                     if (!ok) toast("认证信息加载失败，无法连接 CarPlay")
-                    refreshStatus()
+                    refreshStatus(force = true)
                 }
             }
         }
@@ -136,7 +178,7 @@ class LegacyHomeActivity : Activity() {
                         if (hotspotSaved) {
                             toast("已自动读取并保存车机热点信息")
                         }
-                        refreshStatus()
+                        refreshStatus(force = true)
                     }
                 }
             }
@@ -147,7 +189,7 @@ class LegacyHomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
+        refreshStatus(force = true)
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, 1000)
         if (!statusPolling) {
@@ -169,9 +211,9 @@ class LegacyHomeActivity : Activity() {
             .setTitle("首次使用，三步设置")
             .setMessage(
                 "1. 在 iPhone 上打开蓝牙，与本车机配对；\n" +
-                    "2. 点“选择 iPhone”，选中已配对的那台；\n" +
-                    "3. 用“打开车机热点”打开热点后点“读取车机热点”保存；或在设置里选“本地直连”。\n\n" +
-                    "之后点“连接 CarPlay”；想上车自动连，就把下面的“打开 CarPlayLegacy44 时连接 / 自动开启车机热点 / 车机启动后打开”都打开。",
+                    "2. 点“选择 iPhone”，选中已配对的那台（若只配对了一台会自动选中）；\n" +
+                    "3. 用“打开车机热点”打开热点后点“读取车机热点”保存；或在右侧“热点方式”切为“本地直连”。\n\n" +
+                    "之后点“连接 CarPlay”；想上车无感自动连，点右侧“一键全开”即可。",
             )
             .setPositiveButton("知道了", null)
             .show()
@@ -186,6 +228,8 @@ class LegacyHomeActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(autoConnectStep)
+        handler.removeCallbacks(statusPoll)
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -193,140 +237,407 @@ class LegacyHomeActivity : Activity() {
     // ---- UI -------------------------------------------------------------------------------
 
     private fun buildContent(): View {
+        val horizontalPad = dp(if (resources.configuration.screenWidthDp >= 900) 28 else 18)
+        val verticalPad = dp(if (resources.configuration.screenWidthDp >= 900) 20 else 14)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(32), dp(24), dp(32), dp(32))
-            setBackgroundColor(BG)
-        }
-        val title = text("CarPlayLegacy44", 34, TEXT, true)
-        val subtitle = text("Android 4.4+ 车机无线 CarPlay", 15, MUTED)
-        root.addView(title)
-        root.addView(subtitle, marginTop(6))
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = rounded(SURFACE, BORDER)
-        }
-        statusView = text("", 17, TEXT)
-        card.addView(statusView)
-        readinessView = text("", 14, MUTED)
-        card.addView(readinessView, marginTop(8))
-        val hint = text("iPhone 需先在车机蓝牙中配对；无线连接使用车机热点。", 14, MUTED)
-        card.addView(hint, marginTop(10))
-        root.addView(card, marginTop(24))
-
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        connectButton = action("连接 CarPlay", primary = true) { connect() }
-        disconnectButton = action("断开", primary = false) { disconnect() }
-        row.addView(connectButton, weight(1))
-        row.addView(space(12), LinearLayout.LayoutParams(dp(12), 1))
-        row.addView(disconnectButton, weight(1))
-        root.addView(row, marginTop(20))
-
-        phoneButtonView = action(phoneLabel()) { choosePhone() }
-        root.addView(phoneButtonView, marginTop(12))
-
-        hotspotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        (hotspotRow as LinearLayout).addView(action("读取车机热点") { readHotspot() }, weight(1))
-        (hotspotRow as LinearLayout).addView(space(12), LinearLayout.LayoutParams(dp(12), 1))
-        (hotspotRow as LinearLayout).addView(action("打开车机热点") { startHotspot() }, weight(1))
-        root.addView(hotspotRow, marginTop(12))
-
-        val toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow.addView(action("连接自检") { showDiagnostics() }, weight(1))
-        toolsRow.addView(space(12), LinearLayout.LayoutParams(dp(12), 1))
-        toolsRow.addView(action("设置") {
-            runCatching { startActivity(Intent(this, LegacySettingsActivity::class.java)) }
-        }, weight(1))
-        root.addView(toolsRow, marginTop(12))
-
-        root.addView(sectionTitle("自动连接"), marginTop(24))
-        autoConnectSwitch = toggleRow(root, "打开 CarPlayLegacy44 时连接", DiPlayPreferences.autoConnect(this)) {
-            DiPlayPreferences.saveAutoConnect(this, it)
-        }
-        autoHotspotSwitch = toggleRow(root, "自动开启车机热点", DiPlayPreferences.autoStartHotspot(this)) {
-            DiPlayPreferences.saveAutoStartHotspot(this, it)
-        }
-        bootSwitch = toggleRow(root, "车机启动后打开", AirPlayPersistence.loadAutoStartOnBoot(this)) {
-            AirPlayPersistence.saveAutoStartOnBoot(this, it)
+            setPadding(horizontalPad, verticalPad, horizontalPad, verticalPad)
+            setBackgroundColor(LegacyUiTheme.BG)
         }
 
-        val scroll = ScrollView(this).apply { addView(root) }
-        return scroll
+        root.addView(buildHeader())
+
+        val leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rightCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        leftCol.addView(buildHeroCard())
+        leftCol.addView(buildPrimaryActionRow(), marginTop(14))
+        leftCol.addView(buildSetupCard(), marginTop(14))
+
+        rightCol.addView(buildAutomationCard())
+        rightCol.addView(buildQuickControlsCard(), marginTop(14))
+
+        if (isWideLandscape) {
+            val columns = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+            }
+            columns.addView(leftCol, LinearLayout.LayoutParams(0, WRAP, 1.15f))
+            columns.addView(space(dp(16)), LinearLayout.LayoutParams(dp(16), 1))
+            columns.addView(rightCol, LinearLayout.LayoutParams(0, WRAP, 0.85f))
+            root.addView(columns, marginTop(16))
+        } else {
+            root.addView(leftCol, marginTop(14))
+            root.addView(rightCol, marginTop(14))
+        }
+
+        refreshStatus(force = true)
+        return ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(LegacyUiTheme.BG)
+            addView(root)
+        }
     }
 
-    private var phoneButtonView: Button? = null
-
-    private fun toggleRow(parent: LinearLayout, label: String, checked: Boolean, save: (Boolean) -> Unit): Switch {
-        val line = LinearLayout(this).apply {
+    private fun buildHeader(): View {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
         }
-        line.addView(text(label, 17, TEXT), weight(1))
-        val switch = Switch(this).apply {
-            isChecked = checked
-            minHeight = dp(48)
-            contentDescription = label
-            setOnCheckedChangeListener { _, value -> save(value) }
+
+        val titleGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        line.addView(switch)
-        parent.addView(line)
-        return switch
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brandDot = View(this).apply {
+            background = LegacyUiTheme.dot(LegacyUiTheme.ACCENT)
+        }
+        titleRow.addView(brandDot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(10) })
+        titleRow.addView(text("CarPlayLegacy44", 24, LegacyUiTheme.TEXT, bold = true))
+        val versionPill = TextView(this).apply {
+            text = "v" + versionName()
+            textSize = 11f * uiScale
+            setTextColor(LegacyUiTheme.ACCENT)
+            typeface = LegacyUiTheme.typefaceMedium()
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = LegacyUiTheme.rounded(dp(10).toFloat(), LegacyUiTheme.ACCENT_SOFT)
+        }
+        titleRow.addView(
+            versionPill,
+            LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(10) },
+        )
+        titleGroup.addView(titleRow)
+        titleGroup.addView(
+            text("Android 4.4+ 车机无线 CarPlay", 13, LegacyUiTheme.MUTED),
+            LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) },
+        )
+
+        header.addView(titleGroup, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val diagBtn = headerPillButton("连接自检") { showDiagnostics() }
+        val settingsBtn = headerPillButton("设置") {
+            startActivity(Intent(this, LegacySettingsActivity::class.java))
+        }
+        header.addView(diagBtn, LinearLayout.LayoutParams(WRAP, dp(42)).apply { rightMargin = dp(10) })
+        header.addView(settingsBtn, LinearLayout.LayoutParams(WRAP, dp(42)))
+        return header
     }
 
-    /** Cheap main-thread paint; every Binder read happens on the worker in [readSnapshot]. */
-    private fun refreshStatus() {
-        if (isFinishing) return
+    private fun buildHeroCard(): View {
+        val card = cardContainer()
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDotView = View(this).apply {
+            background = LegacyUiTheme.dot(LegacyUiTheme.BUSY)
+        }
+        topRow.addView(statusDotView, LinearLayout.LayoutParams(dp(11), dp(11)).apply { rightMargin = dp(10) })
+        heroTitleView = text("正在读取车机状态…", 19, LegacyUiTheme.TEXT, bold = true)
+        topRow.addView(heroTitleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        card.addView(topRow)
+
+        readinessView = text("自检：正在读取状态…", 14, LegacyUiTheme.MUTED)
+        card.addView(readinessView, marginTop(6))
+
+        val chipRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btChipView = statusChip("蓝牙 · 读取中")
+        hotspotChipView = statusChip("热点 · 读取中")
+        chipRow1.addView(btChipView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        chipRow1.addView(space(dp(8)), LinearLayout.LayoutParams(dp(8), 1))
+        chipRow1.addView(hotspotChipView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        card.addView(chipRow1, marginTop(12))
+
+        val chipRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        phoneChipView = statusChip("手机 · 未选择")
+        audioChipView = statusChip("音频 · CarPlay")
+        chipRow2.addView(phoneChipView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        chipRow2.addView(space(dp(8)), LinearLayout.LayoutParams(dp(8), 1))
+        chipRow2.addView(audioChipView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        card.addView(chipRow2, marginTop(8))
+
+        return card
+    }
+
+    private fun buildPrimaryActionRow(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        connectButton = primaryButton("连接 CarPlay") { connect() }
+        disconnectButton = dangerButton("断开") { disconnect() }
+        row.addView(connectButton, LinearLayout.LayoutParams(0, dp(58), 1.45f))
+        row.addView(space(dp(12)), LinearLayout.LayoutParams(dp(12), 1))
+        row.addView(disconnectButton, LinearLayout.LayoutParams(0, dp(58), 0.75f))
+        return row
+    }
+
+    private fun buildSetupCard(): View {
+        val card = cardContainer()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(sectionTitle("设备与热点"), LinearLayout.LayoutParams(0, WRAP, 1f))
+        setupBadgeView = TextView(this).apply {
+            text = "已就绪"
+            textSize = 12f * uiScale
+            typeface = LegacyUiTheme.typefaceMedium()
+            setTextColor(LegacyUiTheme.OK)
+            setPadding(dp(9), dp(3), dp(9), dp(3))
+            background = LegacyUiTheme.rounded(dp(10).toFloat(), LegacyUiTheme.OK_SOFT)
+        }
+        header.addView(setupBadgeView)
+        card.addView(header)
+
+        phoneButtonView = secondaryButton(phoneLabel()) { choosePhone() }
+        card.addView(phoneButtonView, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(10) })
+
+        val hRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hRow.addView(secondaryButton("读取车机热点") { readHotspot() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        hRow.addView(space(dp(10)), LinearLayout.LayoutParams(dp(10), 1))
+        hRow.addView(secondaryButton("打开车机热点") { startHotspot() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        hotspotRow = hRow
+        card.addView(hRow, marginTop(10))
+
+        return card
+    }
+
+    private fun buildAutomationCard(): View {
+        val card = cardContainer()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(sectionTitle("自动连接"), LinearLayout.LayoutParams(0, WRAP, 1f))
+        val enableAllBtn = Button(this).apply {
+            text = "一键全开"
+            isAllCaps = false
+            textSize = 13f * uiScale
+            typeface = LegacyUiTheme.typefaceMedium()
+            setTextColor(LegacyUiTheme.ACCENT)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            minHeight = dp(34)
+            minimumHeight = dp(34)
+            background = LegacyUiTheme.pressableRounded(
+                radiusPx = dp(12).toFloat(),
+                normalFill = LegacyUiTheme.ACCENT_SOFT,
+                pressedFill = LegacyUiTheme.SURFACE_PRESSED,
+                stroke = LegacyUiTheme.ACCENT,
+                strokeWidthPx = dp(1),
+            )
+            setOnClickListener { enableFullAutomation() }
+        }
+        header.addView(enableAllBtn, LinearLayout.LayoutParams(WRAP, dp(34)))
+        card.addView(header)
+
+        autoConnectSwitch = addToggleRow(card, "打开 CarPlayLegacy44 时连接", first = true) { checked ->
+            DiPlayPreferences.saveAutoConnect(this, checked)
+            refreshStatus(force = true)
+        }
+        autoHotspotSwitch = addToggleRow(card, "自动开启车机热点") { checked ->
+            DiPlayPreferences.saveAutoStartHotspot(this, checked)
+            refreshStatus(force = true)
+        }
+        bootSwitch = addToggleRow(card, "车机启动后打开") { checked ->
+            AirPlayPersistence.saveAutoStartOnBoot(this, checked)
+            refreshStatus(force = true)
+        }
+        silentSwitch = addToggleRow(card, "静默后台连接（连通后自动切全屏）") { checked ->
+            AirPlayPersistence.saveSilentBackgroundConnect(this, checked)
+            refreshStatus(force = true)
+        }
+        return card
+    }
+
+    private fun buildQuickControlsCard(): View {
+        val card = cardContainer()
+        card.addView(sectionTitle("驾车快捷控制"))
+
+        carBtAudioSwitch = addToggleRow(card, "声音走车机蓝牙", first = true) { checked ->
+            AirPlayPersistence.saveCarBluetoothAudio(this, checked)
+            refreshStatus(force = true)
+        }
+
+        card.addView(LegacyUiTheme.divider(this))
+        nightModeValueView = addValueRow(card, "日夜模式") { cycleNightModePolicy() }
+
+        card.addView(LegacyUiTheme.divider(this))
+        hotspotModeValueView = addValueRow(card, "热点方式") { chooseHotspotMode() }
+
+        return card
+    }
+
+    private fun enableFullAutomation() {
+        DiPlayPreferences.saveAutoConnect(this, true)
+        DiPlayPreferences.saveAutoStartHotspot(this, true)
+        AirPlayPersistence.saveAutoStartOnBoot(this, true)
+        AirPlayPersistence.saveSilentBackgroundConnect(this, true)
+        DiPlayPreferences.saveManualDisconnectPausedUntil(this, 0L)
+        refreshStatus(force = true)
+        toast("已开启全部自动连接项（含上车静默连接）")
+        maybeAutoConnect()
+    }
+
+    private fun cycleNightModePolicy() {
+        val policies = NightModePolicy.values()
+        val current = AirPlayPersistence.loadNightModePolicy(this)
+        val next = policies[(policies.indexOf(current) + 1) % policies.size]
+        AirPlayPersistence.saveNightModePolicy(this, next)
+        refreshStatus(force = true)
+        toast("日夜模式：${next.labelZh}")
+    }
+
+    private fun chooseHotspotMode() {
+        val modes = listOf(WirelessHotspotMode.MANUAL, WirelessHotspotMode.WIFI_P2P)
+        val labels = arrayOf("车机原厂热点", "本地直连（不接管手机流量）")
+        val current = modes.indexOf(AirPlayPersistence.loadWirelessHotspotMode(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("热点方式")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                AirPlayPersistence.saveWirelessHotspotMode(this, modes[which])
+                refreshStatus(force = true)
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---- live status (diff-guarded) -------------------------------------------------------
+
+    private fun refreshStatus(force: Boolean = false) {
         CarPlayBackgroundSession.pruneIfClosed()
         val session = CarPlayBackgroundSession.hasSession()
-        val connected = CarPlayBackgroundSession.active
-        if (session) {
-            attempts = 0
-            lastAttemptAt = 0L
-        }
         val current = snapshot
-        val phone = DiPlayPreferences.phoneAddress(this)
+        val mode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        val profileSaved = mode != WirelessHotspotMode.MANUAL ||
+            ManualHotspotValidation.error(
+                AirPlayPersistence.loadManualHotspotSsid(this),
+                AirPlayPersistence.loadManualHotspotPassphrase(this),
+            ) == null
+        val phoneAddress = DiPlayPreferences.phoneAddress(this)
         val phoneName = DiPlayPreferences.phoneName(this)
-        statusView.text = buildString {
-            append(
-                when {
-                    connected -> "CarPlay 已连接"
-                    session -> "CarPlay 正在连接…"
-                    else -> "未连接"
-                },
-            )
-            append("\n蓝牙 ").append(
-                when (current?.bluetoothOn) {
-                    true -> "已开启"
-                    false -> "未开启"
-                    null -> "读取中…"
-                },
-            )
-            append(" · 已配对 iPhone ").append(current?.iPhones ?: "-").append(" 台")
-            append("\n热点 ").append(
-                when {
-                    AirPlayPersistence.loadWirelessHotspotMode(this@LegacyHomeActivity) ==
-                        WirelessHotspotMode.WIFI_P2P -> "本地直连（不接管手机流量，连接时创建）"
-                    current?.hotspot == true -> "已开启"
-                    current?.hotspot == false -> "未开启"
-                    else -> "状态未知"
-                },
-            )
-            append(" · 已选手机 ").append(if (phone == null) "未选择" else phoneName)
+        val manualPaused = System.currentTimeMillis() < DiPlayPreferences.manualDisconnectPausedUntil(this)
+
+        val nextState = HomeRenderState(
+            sessionRunning = session,
+            authReady = authReady,
+            manualPaused = manualPaused,
+            bluetoothOn = current?.bluetoothOn,
+            iPhones = current?.iPhones,
+            hotspotOn = current?.hotspot,
+            readiness = current?.readiness,
+            hotspotMode = mode,
+            profileSaved = profileSaved,
+            phoneAddress = phoneAddress,
+            phoneName = phoneName,
+            autoConnect = DiPlayPreferences.autoConnect(this),
+            autoStartHotspot = DiPlayPreferences.autoStartHotspot(this),
+            autoStartOnBoot = AirPlayPersistence.loadAutoStartOnBoot(this),
+            silentBackground = AirPlayPersistence.loadSilentBackgroundConnect(this),
+            carBluetoothAudio = AirPlayPersistence.loadCarBluetoothAudio(this),
+            nightModePolicy = AirPlayPersistence.loadNightModePolicy(this),
+        )
+        if (!force && nextState == lastRenderedState) return
+        lastRenderedState = nextState
+
+        renderState(nextState)
+    }
+
+    private fun renderState(state: HomeRenderState) {
+        // Hero dot & headline
+        val (dotColor, headline) = when {
+            !state.authReady -> LegacyUiTheme.DANGER to "认证信息加载失败"
+            state.sessionRunning -> LegacyUiTheme.OK to "CarPlay 已连接"
+            state.manualPaused -> LegacyUiTheme.WARN to "已手动断开 · 自动连接暂停"
+            state.readiness == AutoConnectSelfCheck.Readiness.READY -> LegacyUiTheme.OK to "已就绪 · 可一键连接"
+            state.readiness == null -> LegacyUiTheme.BUSY to "正在读取车机状态…"
+            state.readiness == AutoConnectSelfCheck.Readiness.AUTO_CONNECT_OFF ->
+                LegacyUiTheme.ACCENT to "准备就绪 · 点击连接 CarPlay"
+            else -> LegacyUiTheme.WARN to "待完成连接准备"
         }
-        applyReadiness(current?.readiness)
-        val manualHotspot = AirPlayPersistence.loadWirelessHotspotMode(this) == WirelessHotspotMode.MANUAL
-        hotspotRow?.visibility = if (manualHotspot) View.VISIBLE else View.GONE
-        connectButton.text = if (session) "打开 CarPlay" else "连接 CarPlay"
-        connectButton.isEnabled = session || authReady
+        statusDotView.background = LegacyUiTheme.dot(dotColor)
+        heroTitleView.text = headline
+
+        // Readiness line (keeps exact "自检：" prefix for diagnostics & tests)
+        applyReadiness(state)
+
+        // Status chips
+        val btText = when (state.bluetoothOn) {
+            true -> "蓝牙 · 已开 (${state.iPhones ?: 0} 台)"
+            false -> "蓝牙 · 未开启"
+            null -> "蓝牙 · 读取中"
+        }
+        val btAccent = when (state.bluetoothOn) {
+            true -> LegacyUiTheme.OK
+            false -> LegacyUiTheme.WARN
+            null -> LegacyUiTheme.MUTED
+        }
+        updateChip(btChipView, btText, btAccent)
+
+        val (hsText, hsColor) = when {
+            state.hotspotMode == WirelessHotspotMode.WIFI_P2P -> "热点 · 本地直连" to LegacyUiTheme.ACCENT
+            state.hotspotOn == true -> "热点 · 已开启" to LegacyUiTheme.OK
+            state.hotspotOn == false -> "热点 · 未开启" to LegacyUiTheme.WARN
+            else -> "热点 · 检测中" to LegacyUiTheme.MUTED
+        }
+        updateChip(hotspotChipView, hsText, hsColor)
+
+        val phoneText = if (state.phoneAddress == null) "手机 · 未选择" else "手机 · ${state.phoneName}"
+        updateChip(
+            phoneChipView,
+            phoneText,
+            if (state.phoneAddress != null) LegacyUiTheme.TEXT else LegacyUiTheme.WARN,
+        )
+
+        val audioText = if (state.carBluetoothAudio) "音频 · 车机蓝牙" else "音频 · CarPlay"
+        updateChip(audioChipView, audioText, LegacyUiTheme.ACCENT)
+
+        // Setup badge & buttons
+        val needsSetup = state.phoneAddress == null || !state.profileSaved
+        setupBadgeView.text = if (needsSetup) "待配置" else "已配置"
+        setupBadgeView.setTextColor(if (needsSetup) LegacyUiTheme.WARN else LegacyUiTheme.OK)
+        setupBadgeView.background = LegacyUiTheme.rounded(
+            dp(10).toFloat(),
+            if (needsSetup) LegacyUiTheme.WARN_SOFT else LegacyUiTheme.OK_SOFT,
+        )
+        phoneButtonView.text = phoneLabel()
+        hotspotRow?.visibility = if (state.hotspotMode == WirelessHotspotMode.MANUAL) View.VISIBLE else View.GONE
+
+        // CTA buttons
+        connectButton.text = if (state.sessionRunning) "打开 CarPlay" else "连接 CarPlay"
+        connectButton.isEnabled = state.sessionRunning || state.authReady
         connectButton.alpha = if (connectButton.isEnabled) 1f else 0.45f
-        disconnectButton.isEnabled = session
-        disconnectButton.alpha = if (session) 1f else 0.45f
-        autoConnectSwitch.isChecked = DiPlayPreferences.autoConnect(this)
-        autoHotspotSwitch.isChecked = DiPlayPreferences.autoStartHotspot(this)
-        bootSwitch.isChecked = AirPlayPersistence.loadAutoStartOnBoot(this)
+        disconnectButton.isEnabled = state.sessionRunning
+        disconnectButton.alpha = if (state.sessionRunning) 1f else 0.45f
+
+        // Switches & quick values
+        updatingSwitches = true
+        try {
+            if (autoConnectSwitch.isChecked != state.autoConnect) autoConnectSwitch.isChecked = state.autoConnect
+            if (autoHotspotSwitch.isChecked != state.autoStartHotspot) autoHotspotSwitch.isChecked = state.autoStartHotspot
+            if (bootSwitch.isChecked != state.autoStartOnBoot) bootSwitch.isChecked = state.autoStartOnBoot
+            if (silentSwitch.isChecked != state.silentBackground) silentSwitch.isChecked = state.silentBackground
+            if (carBtAudioSwitch.isChecked != state.carBluetoothAudio) carBtAudioSwitch.isChecked = state.carBluetoothAudio
+        } finally {
+            updatingSwitches = false
+        }
+
+        nightModeValueView.text = when (state.nightModePolicy) {
+            NightModePolicy.AUTO_TIME -> "按时间自动"
+            NightModePolicy.FOLLOW_SYSTEM -> "跟随车机"
+            NightModePolicy.ALWAYS_DARK -> "始终深色"
+            NightModePolicy.ALWAYS_LIGHT -> "始终浅色"
+        }
+        hotspotModeValueView.text = if (state.hotspotMode == WirelessHotspotMode.WIFI_P2P) {
+            "本地直连"
+        } else {
+            "车机原厂热点"
+        }
     }
 
     private fun applySnapshot(@Suppress("UNUSED_PARAMETER") next: StatusSnapshot) {
@@ -334,29 +645,32 @@ class LegacyHomeActivity : Activity() {
         refreshStatus()
     }
 
-    private fun applyReadiness(readiness: AutoConnectSelfCheck.Readiness?) {
-        if (!authReady) {
+    private fun applyReadiness(state: HomeRenderState) {
+        if (!state.authReady) {
             readinessView.text = "自检：认证信息不可用，无法连接 CarPlay"
-            readinessView.setTextColor(WARNING)
+            readinessView.setTextColor(LegacyUiTheme.DANGER)
             return
         }
-        val nowWall = System.currentTimeMillis()
-        if (nowWall < DiPlayPreferences.manualDisconnectPausedUntil(this)) {
+        if (state.manualPaused) {
             readinessView.text = "自检：已手动断开，自动连接暂停中"
-            readinessView.setTextColor(WARNING)
+            readinessView.setTextColor(LegacyUiTheme.WARN)
             return
         }
-        readinessView.text = when (readiness) {
+        readinessView.text = when (state.readiness) {
             null -> "自检：正在读取状态…"
-            AutoConnectSelfCheck.Readiness.AUTO_CONNECT_OFF -> "自检：自动连接已关闭"
+            AutoConnectSelfCheck.Readiness.AUTO_CONNECT_OFF -> "自检：自动连接已关闭（可手动点连接）"
             AutoConnectSelfCheck.Readiness.PROFILE_INCOMPLETE -> "自检：还没有保存车机热点信息"
             AutoConnectSelfCheck.Readiness.NO_PHONE -> "自检：还没有选择 iPhone"
             AutoConnectSelfCheck.Readiness.BLUETOOTH_OFF -> "自检：蓝牙未开启"
-            AutoConnectSelfCheck.Readiness.HOTSPOT_OFF -> "自检：车机热点未开启（可打开下方自动开关）"
+            AutoConnectSelfCheck.Readiness.HOTSPOT_OFF -> "自检：车机热点未开启（可开启右侧自动开关）"
             AutoConnectSelfCheck.Readiness.READY -> "自检：就绪，可以连接"
         }
         readinessView.setTextColor(
-            if (readiness == AutoConnectSelfCheck.Readiness.READY) MUTED else WARNING,
+            when (state.readiness) {
+                AutoConnectSelfCheck.Readiness.READY -> LegacyUiTheme.OK
+                AutoConnectSelfCheck.Readiness.AUTO_CONNECT_OFF, null -> LegacyUiTheme.MUTED
+                else -> LegacyUiTheme.WARN
+            },
         )
     }
 
@@ -434,9 +748,9 @@ class LegacyHomeActivity : Activity() {
             }
             val mode = AirPlayPersistence.loadWirelessHotspotMode(applicationContext)
             val profileSaved = mode != WirelessHotspotMode.MANUAL ||
-                com.shilapi.xcertplay.orchestration.ManualHotspotValidation.error(
-                    AirPlayPersistence.loadManualHotspotSsid(applicationContext).orEmpty(),
-                    AirPlayPersistence.loadManualHotspotPassphrase(applicationContext).orEmpty(),
+                ManualHotspotValidation.error(
+                    AirPlayPersistence.loadManualHotspotSsid(applicationContext),
+                    AirPlayPersistence.loadManualHotspotPassphrase(applicationContext),
                 ) == null
             val phoneSelected = DiPlayPreferences.phoneAddress(applicationContext) != null
             val running = CarPlayBackgroundSession.hasSession()
@@ -529,7 +843,8 @@ class LegacyHomeActivity : Activity() {
             val adapter = systemService(BluetoothManager::class.java, "bluetooth")?.adapter
             val deadline = System.nanoTime() + 20_000_000_000L
             while (adapter != null && !runCatching { adapter.isEnabled }.getOrDefault(false) &&
-                System.nanoTime() < deadline) {
+                System.nanoTime() < deadline
+            ) {
                 Thread.sleep(500L)
             }
             handler.post { if (!isFinishing) connect() }
@@ -548,8 +863,6 @@ class LegacyHomeActivity : Activity() {
             choosePhone()
             return
         }
-        // Built-in hotspot: in the car-hotspot mode an off AP is opened here instead of asking the
-        // driver to visit the car settings first. P2P mode creates its group inside the session.
         if (AirPlayPersistence.loadWirelessHotspotMode(this) == WirelessHotspotMode.MANUAL &&
             snapshot?.hotspot == false
         ) {
@@ -559,14 +872,17 @@ class LegacyHomeActivity : Activity() {
                 val result = runCatching {
                     CarHotspotTools.start(context, timeoutMillis = 20_000L)
                 }
-                val ready = when (val outcome = result.getOrNull()) {
+                val ready = when (result.getOrNull()) {
                     is CarHotspotStartResult.Enabled, is CarHotspotStartResult.AlreadyEnabled -> true
                     else -> false
                 }
                 if (!ready) {
-                    AutoConnectDiagnostics.record(context, "manual-hotspot-failed",
+                    AutoConnectDiagnostics.record(
+                        context,
+                        "manual-hotspot-failed",
                         (result.getOrNull() as? CarHotspotStartResult.Failure)?.reason?.name
-                            ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown")
+                            ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown",
+                    )
                 }
                 handler.post {
                     if (isFinishing) return@post
@@ -590,15 +906,13 @@ class LegacyHomeActivity : Activity() {
     }
 
     private fun disconnect() {
-        // The driver asked for this: no unattended start for a while (same idea as the main app's
-        // 10-minute auto-connect pause after Disconnect), persisted so BT/wake triggers honor it too.
         DiPlayPreferences.saveManualDisconnectPausedUntil(
             this,
             System.currentTimeMillis() + AutoConnectPause.MANUAL_PAUSE_MILLIS,
         )
         attempts = 0
         lastAttemptAt = 0L
-        CarPlayBackgroundSession.stop { runOnUiThread { refreshStatus() } }
+        CarPlayBackgroundSession.stop { runOnUiThread { refreshStatus(force = true) } }
     }
 
     private fun choosePhone() {
@@ -628,13 +942,12 @@ class LegacyHomeActivity : Activity() {
             .setItems(devices.map { it.name ?: "已配对设备" }.toTypedArray()) { _, index ->
                 val device = devices[index]
                 DiPlayPreferences.savePhone(this, device.address, device.name ?: "iPhone")
-                refreshStatus()
+                refreshStatus(force = true)
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    /** Read-only verdict for a car test: which precondition fails, if any. */
     private fun showDiagnostics() {
         worker.execute {
             val report = AutoConnectSelfCheck.report(applicationContext) + "\n\n" +
@@ -644,7 +957,7 @@ class LegacyHomeActivity : Activity() {
                 val text = TextView(this).apply {
                     this.text = report
                     textSize = 14f
-                    setTextColor(TEXT)
+                    setTextColor(LegacyUiTheme.TEXT)
                     setPadding(dp(20), dp(16), dp(20), dp(16))
                 }
                 AlertDialog.Builder(this)
@@ -675,7 +988,7 @@ class LegacyHomeActivity : Activity() {
                         )
                         AirPlayPersistence.saveWirelessHotspotMode(this, WirelessHotspotMode.MANUAL)
                         toast("已保存车机热点：" + result.configuration.ssid)
-                        refreshStatus()
+                        refreshStatus(force = true)
                     }
                     is CarHotspotReadResult.Failure -> toast("读取车机热点失败：" + result.reason.name)
                 }
@@ -695,63 +1008,187 @@ class LegacyHomeActivity : Activity() {
                     is CarHotspotStartResult.Failure -> "开启车机热点失败：" + result.reason.name
                 }
                 toast(message)
-                refreshStatus()
+                refreshStatus(force = true)
             }
         }
     }
 
-    // ---- small view helpers ---------------------------------------------------------------
+    private fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
+    }.getOrDefault("dev")
+
+    // ---- view builders --------------------------------------------------------------------
+
+    private fun cardContainer(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = LegacyUiTheme.rounded(
+            radiusPx = dp(18).toFloat(),
+            fill = LegacyUiTheme.SURFACE,
+            stroke = LegacyUiTheme.BORDER,
+            strokeWidthPx = dp(1),
+        )
+    }
+
+    private fun statusChip(initialText: String): TextView = TextView(this).apply {
+        text = initialText
+        textSize = 13f * uiScale
+        setTextColor(LegacyUiTheme.MUTED)
+        typeface = LegacyUiTheme.typefaceMedium()
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(11), dp(7), dp(11), dp(7))
+        background = LegacyUiTheme.rounded(
+            radiusPx = dp(11).toFloat(),
+            fill = LegacyUiTheme.SURFACE_ALT,
+            stroke = LegacyUiTheme.BORDER,
+            strokeWidthPx = dp(1),
+        )
+    }
+
+    private fun updateChip(chip: TextView, label: String, color: Int) {
+        if (chip.text?.toString() != label) chip.text = label
+        chip.setTextColor(color)
+    }
+
+    private fun headerPillButton(title: String, click: () -> Unit): Button = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 14f * uiScale
+        typeface = LegacyUiTheme.typefaceMedium()
+        setTextColor(LegacyUiTheme.TEXT)
+        setPadding(dp(16), 0, dp(16), 0)
+        background = LegacyUiTheme.pressableRounded(
+            radiusPx = dp(14).toFloat(),
+            normalFill = LegacyUiTheme.SURFACE,
+            pressedFill = LegacyUiTheme.SURFACE_PRESSED,
+            stroke = LegacyUiTheme.BORDER_STRONG,
+            strokeWidthPx = dp(1),
+        )
+        setOnClickListener { click() }
+    }
+
+    private fun primaryButton(title: String, click: () -> Unit): Button = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 18f * uiScale
+        typeface = LegacyUiTheme.typefaceMedium()
+        setTextColor(LegacyUiTheme.TEXT_ON_ACCENT)
+        background = LegacyUiTheme.pressableRounded(
+            radiusPx = dp(16).toFloat(),
+            normalFill = LegacyUiTheme.ACCENT,
+            pressedFill = LegacyUiTheme.ACCENT_PRESSED,
+            stroke = LegacyUiTheme.ACCENT,
+            strokeWidthPx = dp(1),
+        )
+        setOnClickListener { click() }
+    }
+
+    private fun dangerButton(title: String, click: () -> Unit): Button = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 16f * uiScale
+        typeface = LegacyUiTheme.typefaceMedium()
+        setTextColor(LegacyUiTheme.DANGER)
+        background = LegacyUiTheme.pressableRounded(
+            radiusPx = dp(16).toFloat(),
+            normalFill = LegacyUiTheme.DANGER_SOFT,
+            pressedFill = LegacyUiTheme.DANGER_PRESSED,
+            stroke = LegacyUiTheme.DANGER,
+            strokeWidthPx = dp(1),
+        )
+        setOnClickListener { click() }
+    }
+
+    private fun secondaryButton(title: String, click: () -> Unit): Button = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 15f * uiScale
+        typeface = LegacyUiTheme.typefaceMedium()
+        setTextColor(LegacyUiTheme.TEXT)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(14), 0, dp(14), 0)
+        background = LegacyUiTheme.pressableRounded(
+            radiusPx = dp(13).toFloat(),
+            normalFill = LegacyUiTheme.SURFACE_ALT,
+            pressedFill = LegacyUiTheme.SURFACE_PRESSED,
+            stroke = LegacyUiTheme.BORDER_STRONG,
+            strokeWidthPx = dp(1),
+        )
+        setOnClickListener { click() }
+    }
+
+    private fun addToggleRow(
+        parent: LinearLayout,
+        title: String,
+        first: Boolean = false,
+        onToggle: (Boolean) -> Unit,
+    ): Switch {
+        if (!first) parent.addView(LegacyUiTheme.divider(this))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+        }
+        val label = text(title, 15, LegacyUiTheme.TEXT)
+        val sw = Switch(this).apply {
+            contentDescription = title
+            setOnCheckedChangeListener { _, checked ->
+                if (!updatingSwitches) onToggle(checked)
+            }
+        }
+        row.setOnClickListener { sw.toggle() }
+        row.addView(label, LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(10) })
+        row.addView(sw)
+        parent.addView(row, if (first) marginTop(6) else LinearLayout.LayoutParams(MATCH, WRAP))
+        return sw
+    }
+
+    private fun addValueRow(parent: LinearLayout, title: String, click: () -> Unit): TextView {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            background = LegacyUiTheme.pressableRounded(
+                radiusPx = dp(10).toFloat(),
+                normalFill = android.graphics.Color.TRANSPARENT,
+                pressedFill = LegacyUiTheme.SURFACE_PRESSED,
+            )
+            setOnClickListener { click() }
+        }
+        row.addView(text(title, 15, LegacyUiTheme.TEXT), LinearLayout.LayoutParams(0, WRAP, 1f))
+        val value = text("", 14, LegacyUiTheme.ACCENT, bold = true)
+        row.addView(value)
+        row.addView(text("  ›", 16, LegacyUiTheme.DIM))
+        parent.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        return value
+    }
 
     private fun text(value: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
         textSize = size * uiScale
         setTextColor(color)
-        typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        else Typeface.create("sans-serif", Typeface.NORMAL)
-        setLineSpacing(dp(3).toFloat(), 1f)
+        typeface = if (bold) LegacyUiTheme.typefaceMedium() else LegacyUiTheme.typefaceRegular()
+        setLineSpacing(dp(2).toFloat(), 1f)
     }
 
-    private fun action(title: String, primary: Boolean = false, click: () -> Unit) = Button(this).apply {
-        text = title
-        isAllCaps = false
-        textSize = 17f
-        setTextColor(if (primary) BG else TEXT)
-        background = rounded(if (primary) ACCENT else SURFACE, if (primary) ACCENT else BORDER)
-        minHeight = dp(52)
-        setOnClickListener { click() }
-    }
+    private fun sectionTitle(value: String) = text(value, 13, LegacyUiTheme.ACCENT, bold = true)
 
-    private fun sectionTitle(value: String) = text(value, 13, ACCENT, true)
-
-    private fun rounded(fill: Int, stroke: Int) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(18).toFloat()
-        setStroke(dp(1), stroke)
-    }
-
-    private fun weight(value: Int) = LinearLayout.LayoutParams(0, dp(52), value.toFloat())
-
-    private fun marginTop(value: Int) = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply { topMargin = dp(value) }
+    private fun marginTop(value: Int) = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(value) }
 
     private fun space(width: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(width, 1) }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density * uiScale).toInt()
+    private fun dp(value: Int) = LegacyUiTheme.dp(this, value, uiScale)
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private companion object {
         const val AUTO_CONNECT_MAX_STEPS = 24
-        const val AUTO_CONNECT_MAX_ATTEMPTS = 5
         const val STATUS_POLL_MILLIS = 2_000L
-        val BG = Color.rgb(12, 17, 27)
-        val SURFACE = Color.rgb(21, 30, 44)
-        val BORDER = Color.rgb(42, 56, 75)
-        val ACCENT = Color.rgb(166, 200, 255)
-        val TEXT = Color.rgb(241, 245, 252)
-        val MUTED = Color.rgb(168, 182, 202)
-        val WARNING = Color.rgb(255, 196, 128)
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
 }

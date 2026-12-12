@@ -38,6 +38,15 @@ class LegacySettingsActivityTest {
         assertEquals(true, texts.any { it == "CarPlayLegacy44" })
         assertTrue("settings must credit upstream authors: $texts", texts.any { it.contains("CarLink") && it.contains("DiPlay") })
         assertTrue("settings must expose open-source licenses viewer: $texts", texts.any { it == "开源许可证与法律声明" })
+        assertTrue("settings must list night mode policy: $texts", texts.any { it == "日夜模式" })
+        assertTrue(
+            "settings must expose silent background connect toggle: $texts",
+            texts.any { it.contains("静默后台连接") },
+        )
+        assertTrue(
+            "settings must expose quick-assist pill toggle: $texts",
+            texts.any { it.contains("投屏边缘快捷浮球") },
+        )
         for (entry in LegacyOpenSourceLicenses.entries) {
             val content = LegacyOpenSourceLicenses.readText(app, entry)
             assertTrue("bundled license ${entry.assetPath} must be readable: $content", content.length > 100)

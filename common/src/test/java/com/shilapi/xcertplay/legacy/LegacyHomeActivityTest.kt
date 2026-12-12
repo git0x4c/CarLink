@@ -71,6 +71,35 @@ class LegacyHomeActivityTest {
         }
     }
 
+    @Test
+    @Config(sdk = [29], qualifiers = "w800dp-h480dp-mdpi")
+    fun homeRendersCompactLandscapeAndEnableAllAutomationPresetWorks() {
+        CarPlayBackgroundSession.clear()
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        com.shilapi.xcertplay.DiPlayPreferences.saveAutoConnect(app, false)
+        com.shilapi.xcertplay.DiPlayPreferences.saveAutoStartHotspot(app, false)
+        com.shilapi.xcertplay.AirPlayPersistence.saveAutoStartOnBoot(app, false)
+        com.shilapi.xcertplay.AirPlayPersistence.saveSilentBackgroundConnect(app, false)
+
+        val controller = Robolectric.buildActivity(LegacyHomeActivity::class.java).setup()
+        val activity = controller.get()
+        val root = ((activity.findViewById<View>(android.R.id.content) as ViewGroup)
+            .getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
+        val texts = collectTexts(root)
+        assertTrue("compact landscape must show readiness: $texts", texts.any { it.startsWith("自检：") })
+        assertTrue("compact landscape must show quick controls: $texts", texts.any { it == "驾车快捷控制" })
+
+        val enableAll = findButton(root, "一键全开")
+        assertNotNull("home must expose '一键全开' preset button", enableAll)
+        enableAll!!.performClick()
+
+        assertTrue(com.shilapi.xcertplay.DiPlayPreferences.autoConnect(app))
+        assertTrue(com.shilapi.xcertplay.DiPlayPreferences.autoStartHotspot(app))
+        assertTrue(com.shilapi.xcertplay.AirPlayPersistence.loadAutoStartOnBoot(app))
+        assertTrue(com.shilapi.xcertplay.AirPlayPersistence.loadSilentBackgroundConnect(app))
+        controller.pause().stop().destroy()
+    }
+
     private fun collectTexts(group: ViewGroup): List<String> {
         val out = mutableListOf<String>()
         for (index in 0 until group.childCount) {

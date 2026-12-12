@@ -63,7 +63,27 @@ class LegacyApi19SmokeTest {
         assertTrue("settings must list the audio buffer on API 19: $texts", texts.any { it == "音乐缓冲" })
         assertTrue("settings must show the product name on API 19: $texts", texts.any { it == "CarPlayLegacy44" })
         assertTrue("settings must show open-source licenses button on API 19: $texts", texts.any { it == "开源许可证与法律声明" })
+        assertTrue("settings must show night mode policy on API 19: $texts", texts.any { it == "日夜模式" })
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(sdk = [19], qualifiers = "w800dp-h480dp-mdpi")
+    fun homeAndSettingsInflateOnApi19Compact800x480() {
+        val homeController = Robolectric.buildActivity(LegacyHomeActivity::class.java).setup()
+        val homeRoot = ((homeController.get().findViewById<View>(android.R.id.content) as ViewGroup)
+            .getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
+        val homeTexts = collectTexts(homeRoot)
+        assertTrue("800x480 API 19 home must show self-check: $homeTexts", homeTexts.any { it.startsWith("自检：") })
+        assertTrue("800x480 API 19 home must show connect button: $homeTexts", homeTexts.any { it == "连接 CarPlay" })
+        homeController.pause().stop().destroy()
+
+        val settingsController = Robolectric.buildActivity(LegacySettingsActivity::class.java).setup()
+        val settingsRoot = ((settingsController.get().findViewById<View>(android.R.id.content) as ViewGroup)
+            .getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
+        val settingsTexts = collectTexts(settingsRoot)
+        assertTrue("800x480 API 19 settings must show scale: $settingsTexts", settingsTexts.any { it == "分辨率" })
+        settingsController.pause().stop().destroy()
     }
 
     private fun collectTexts(group: ViewGroup): List<String> {
