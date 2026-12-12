@@ -1,10 +1,13 @@
 #include <jni.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <unistd.h>
 
 /* Linux UAPI <linux/tcp.h> constants (safe across all Android NDK API levels). */
 #ifndef TCP_KEEPIDLE
@@ -18,6 +21,45 @@
 #endif
 #ifndef TCP_USER_TIMEOUT
 #define TCP_USER_TIMEOUT 18
+#endif
+
+/* ---- Runtime NEON capability detection (API 18 safe, no getauxval dependency) --------- */
+
+#ifdef LEGACY_FAST_HAVE_ARM_NEON
+extern size_t legacy_fast_chacha20_xor_neon(
+    uint32_t state[16],
+    const uint8_t *in,
+    uint8_t *out,
+    size_t len
+);
+
+static pthread_once_t g_neon_once = PTHREAD_ONCE_INIT;
+static int g_has_neon = 0;
+
+static void detect_neon_once(void) {
+    int fd = open("/proc/self/auxv", O_RDONLY);
+    if (fd < 0) {
+        g_has_neon = 0;
+        return;
+    }
+    unsigned long pair[2];
+    while (read(fd, pair, sizeof(pair)) == (ssize_t) sizeof(pair)) {
+        if (pair[0] == 0UL) break; /* AT_NULL */
+        if (pair[0] == 16UL) {     /* AT_HWCAP */
+            /* ARM HWCAP_NEON = (1 << 12) = 4096 */
+            if ((pair[1] & (1UL << 12)) != 0UL) {
+                g_has_neon = 1;
+            }
+            break;
+        }
+    }
+    close(fd);
+}
+
+static inline int has_arm_neon(void) {
+    pthread_once(&g_neon_once, detect_neon_once);
+    return g_has_neon;
+}
 #endif
 
 /* ---- RFC 8439 ChaCha20 ---------------------------------------------------------------- */
@@ -115,13 +157,21 @@ static void chacha20_xor(
     chacha20_init(state, key, nonce, counter);
 
     size_t offset = 0;
-    while (offset + 64 <= len) {
+#ifdef LEGACY_FAST_HAVE_ARM_NEON
+    if (len >= 256u && has_arm_neon()) {
+        offset = legacy_fast_chacha20_xor_neon(state, in, out, len);
+    }
+#endif
+    while (offset + 64u <= len) {
         chacha20_block(state, block);
         state[12]++;
-        for (size_t i = 0; i < 64; i++) {
-            out[offset + i] = in[offset + i] ^ block[i];
+        const uint8_t *src = in + offset;
+        uint8_t *dst = out + offset;
+        for (size_t i = 0; i < 64u; i += 4u) {
+            uint32_t w = load32_le(src + i) ^ load32_le(block + i);
+            store32_le(dst + i, w);
         }
-        offset += 64;
+        offset += 64u;
     }
     if (offset < len) {
         chacha20_block(state, block);
@@ -315,6 +365,20 @@ static void aead_compute_tag(
 
 /* ---- JNI exports ---------------------------------------------------------------------- */
 
+#define STACK_AAD_LIMIT 256
+
+JNIEXPORT jstring JNICALL Java_com_shilapi_xcertplay_compat_LegacyNative_cryptoBackendName(
+    JNIEnv *env,
+    jclass clazz
+) {
+    (void) clazz;
+#ifdef LEGACY_FAST_HAVE_ARM_NEON
+    return (*env)->NewStringUTF(env, has_arm_neon() ? "jni-chacha20-neon" : "jni-chacha20-arm");
+#else
+    return (*env)->NewStringUTF(env, "jni-chacha20-c");
+#endif
+}
+
 JNIEXPORT jint JNICALL Java_com_shilapi_xcertplay_compat_LegacyNative_chacha20Poly1305Open(
     JNIEnv *env,
     jclass clazz,
@@ -350,41 +414,106 @@ JNIEXPORT jint JNICALL Java_com_shilapi_xcertplay_compat_LegacyNative_chacha20Po
     (*env)->GetByteArrayRegion(env, jkey, 0, 32, (jbyte *) key);
     (*env)->GetByteArrayRegion(env, jnonce, 0, 12, (jbyte *) nonce);
 
-    jbyte *ct_ptr = (*env)->GetByteArrayElements(env, jct, NULL);
-    if (!ct_ptr) return -ENOMEM;
-    jbyte *aad_ptr = (aadLen > 0) ? (*env)->GetByteArrayElements(env, jaad, NULL) : NULL;
-    if (aadLen > 0 && !aad_ptr) {
-        (*env)->ReleaseByteArrayElements(env, jct, ct_ptr, JNI_ABORT);
-        return -ENOMEM;
-    }
-
-    const uint8_t *ct = (const uint8_t *) (ct_ptr + ctOff);
-    const uint8_t *aad = aad_ptr ? (const uint8_t *) (aad_ptr + aadOff) : NULL;
-
-    uint8_t expected_tag[16];
-    aead_compute_tag(key, nonce, aad, (size_t) aadLen, ct, (size_t) pt_len, expected_tag);
-
-    uint8_t diff = 0;
-    const uint8_t *actual_tag = ct + pt_len;
-    for (int i = 0; i < 16; i++) {
-        diff |= expected_tag[i] ^ actual_tag[i];
-    }
-
-    jint result = 0;
-    if (diff != 0) {
-        result = -1; /* AEAD tag mismatch */
-    } else if (pt_len > 0) {
-        jbyte *out_ptr = (*env)->GetByteArrayElements(env, jout, NULL);
-        if (!out_ptr) {
-            result = -ENOMEM;
+    /* Copy typical small AAD (2B control / 8B audio / 128B video) on stack to avoid extra JNI pin. */
+    uint8_t stack_aad[STACK_AAD_LIMIT];
+    jbyte *aad_ptr = NULL;
+    const uint8_t *aad = NULL;
+    if (aadLen > 0) {
+        if (aadLen <= STACK_AAD_LIMIT) {
+            (*env)->GetByteArrayRegion(env, jaad, aadOff, aadLen, (jbyte *) stack_aad);
+            aad = stack_aad;
         } else {
-            chacha20_xor(key, nonce, 1, ct, (uint8_t *) (out_ptr + outOff), (size_t) pt_len);
-            (*env)->ReleaseByteArrayElements(env, jout, out_ptr, 0);
+            aad_ptr = (*env)->GetByteArrayElements(env, jaad, NULL);
+            if (!aad_ptr) return -ENOMEM;
+            aad = (const uint8_t *) (aad_ptr + aadOff);
         }
     }
 
+    const int in_place = ((*env)->IsSameObject(env, jct, jout) == JNI_TRUE) && (ctOff == outOff);
+    jint result = 0;
+
+    if (in_place) {
+        jbyte *buf_ptr = (*env)->GetByteArrayElements(env, jct, NULL);
+        if (!buf_ptr) {
+            if (aad_ptr) (*env)->ReleaseByteArrayElements(env, jaad, aad_ptr, JNI_ABORT);
+            return -ENOMEM;
+        }
+        uint8_t *buf = (uint8_t *) (buf_ptr + ctOff);
+        uint8_t expected_tag[16];
+        aead_compute_tag(key, nonce, aad, (size_t) aadLen, buf, (size_t) pt_len, expected_tag);
+
+        uint8_t diff = 0;
+        const uint8_t *actual_tag = buf + pt_len;
+        for (int i = 0; i < 16; i++) {
+            diff |= expected_tag[i] ^ actual_tag[i];
+        }
+        if (diff != 0) {
+            (*env)->ReleaseByteArrayElements(env, jct, buf_ptr, JNI_ABORT);
+            result = -1; /* AEAD tag mismatch */
+        } else {
+            if (pt_len > 0) {
+                chacha20_xor(key, nonce, 1, buf, buf, (size_t) pt_len);
+            }
+            (*env)->ReleaseByteArrayElements(env, jct, buf_ptr, 0);
+        }
+    } else if (ctLen <= 4096 && aad_ptr == NULL) {
+        /* Short out-of-place packets (audio/control): use critical pointers to avoid Dalvik copies. */
+        jbyte *ct_ptr = (jbyte *) (*env)->GetPrimitiveArrayCritical(env, jct, NULL);
+        if (!ct_ptr) return -ENOMEM;
+        jbyte *out_ptr = (pt_len > 0) ? (jbyte *) (*env)->GetPrimitiveArrayCritical(env, jout, NULL) : NULL;
+        if (pt_len > 0 && !out_ptr) {
+            (*env)->ReleasePrimitiveArrayCritical(env, jct, ct_ptr, JNI_ABORT);
+            return -ENOMEM;
+        }
+        const uint8_t *ct = (const uint8_t *) (ct_ptr + ctOff);
+        uint8_t expected_tag[16];
+        aead_compute_tag(key, nonce, aad, (size_t) aadLen, ct, (size_t) pt_len, expected_tag);
+
+        uint8_t diff = 0;
+        const uint8_t *actual_tag = ct + pt_len;
+        for (int i = 0; i < 16; i++) {
+            diff |= expected_tag[i] ^ actual_tag[i];
+        }
+        if (diff != 0) {
+            result = -1;
+            if (out_ptr) (*env)->ReleasePrimitiveArrayCritical(env, jout, out_ptr, JNI_ABORT);
+        } else {
+            if (pt_len > 0) {
+                chacha20_xor(key, nonce, 1, ct, (uint8_t *) (out_ptr + outOff), (size_t) pt_len);
+                (*env)->ReleasePrimitiveArrayCritical(env, jout, out_ptr, 0);
+            }
+        }
+        (*env)->ReleasePrimitiveArrayCritical(env, jct, ct_ptr, JNI_ABORT);
+    } else {
+        jbyte *ct_ptr = (*env)->GetByteArrayElements(env, jct, NULL);
+        if (!ct_ptr) {
+            if (aad_ptr) (*env)->ReleaseByteArrayElements(env, jaad, aad_ptr, JNI_ABORT);
+            return -ENOMEM;
+        }
+        const uint8_t *ct = (const uint8_t *) (ct_ptr + ctOff);
+        uint8_t expected_tag[16];
+        aead_compute_tag(key, nonce, aad, (size_t) aadLen, ct, (size_t) pt_len, expected_tag);
+
+        uint8_t diff = 0;
+        const uint8_t *actual_tag = ct + pt_len;
+        for (int i = 0; i < 16; i++) {
+            diff |= expected_tag[i] ^ actual_tag[i];
+        }
+        if (diff != 0) {
+            result = -1; /* AEAD tag mismatch */
+        } else if (pt_len > 0) {
+            jbyte *out_ptr = (*env)->GetByteArrayElements(env, jout, NULL);
+            if (!out_ptr) {
+                result = -ENOMEM;
+            } else {
+                chacha20_xor(key, nonce, 1, ct, (uint8_t *) (out_ptr + outOff), (size_t) pt_len);
+                (*env)->ReleaseByteArrayElements(env, jout, out_ptr, 0);
+            }
+        }
+        (*env)->ReleaseByteArrayElements(env, jct, ct_ptr, JNI_ABORT);
+    }
+
     if (aad_ptr) (*env)->ReleaseByteArrayElements(env, jaad, aad_ptr, JNI_ABORT);
-    (*env)->ReleaseByteArrayElements(env, jct, ct_ptr, JNI_ABORT);
     return result;
 }
 
@@ -422,11 +551,23 @@ JNIEXPORT jint JNICALL Java_com_shilapi_xcertplay_compat_LegacyNative_chacha20Po
     (*env)->GetByteArrayRegion(env, jkey, 0, 32, (jbyte *) key);
     (*env)->GetByteArrayRegion(env, jnonce, 0, 12, (jbyte *) nonce);
 
+    uint8_t stack_aad[STACK_AAD_LIMIT];
+    jbyte *aad_ptr = NULL;
+    const uint8_t *aad = NULL;
+    if (aadLen > 0) {
+        if (aadLen <= STACK_AAD_LIMIT) {
+            (*env)->GetByteArrayRegion(env, jaad, aadOff, aadLen, (jbyte *) stack_aad);
+            aad = stack_aad;
+        } else {
+            aad_ptr = (*env)->GetByteArrayElements(env, jaad, NULL);
+            if (!aad_ptr) return -ENOMEM;
+            aad = (const uint8_t *) (aad_ptr + aadOff);
+        }
+    }
+
     jbyte *pt_ptr = (ptLen > 0) ? (*env)->GetByteArrayElements(env, jpt, NULL) : NULL;
-    if (ptLen > 0 && !pt_ptr) return -ENOMEM;
-    jbyte *aad_ptr = (aadLen > 0) ? (*env)->GetByteArrayElements(env, jaad, NULL) : NULL;
-    if (aadLen > 0 && !aad_ptr) {
-        if (pt_ptr) (*env)->ReleaseByteArrayElements(env, jpt, pt_ptr, JNI_ABORT);
+    if (ptLen > 0 && !pt_ptr) {
+        if (aad_ptr) (*env)->ReleaseByteArrayElements(env, jaad, aad_ptr, JNI_ABORT);
         return -ENOMEM;
     }
     jbyte *out_ptr = (*env)->GetByteArrayElements(env, jout, NULL);
@@ -440,7 +581,6 @@ JNIEXPORT jint JNICALL Java_com_shilapi_xcertplay_compat_LegacyNative_chacha20Po
     if (ptLen > 0) {
         chacha20_xor(key, nonce, 1, (const uint8_t *) (pt_ptr + ptOff), out, (size_t) ptLen);
     }
-    const uint8_t *aad = aad_ptr ? (const uint8_t *) (aad_ptr + aadOff) : NULL;
     aead_compute_tag(key, nonce, aad, (size_t) aadLen, out, (size_t) ptLen, out + ptLen);
 
     (*env)->ReleaseByteArrayElements(env, jout, out_ptr, 0);

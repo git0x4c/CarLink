@@ -25,6 +25,20 @@ object LegacyNative {
         return ok
     }
 
+    @Volatile
+    private var cachedBackendName: String? = null
+
+    fun backendName(): String {
+        if (!isAvailable()) return "BouncyCastle"
+        cachedBackendName?.let { return it }
+        return runCatching { cryptoBackendName() }
+            .getOrDefault("jni-chacha20-c")
+            .also { cachedBackendName = it }
+    }
+
+    @JvmStatic
+    external fun cryptoBackendName(): String
+
     @JvmStatic
     external fun chacha20Poly1305Open(
         key: ByteArray,

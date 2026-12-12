@@ -29,7 +29,7 @@ object AirPlayCrypto {
     }
 
     val chachaImplementation: String
-        get() = if (LegacyNative.isAvailable()) "LegacyNative-C" else "BouncyCastle"
+        get() = LegacyNative.backendName()
 
     data class X25519KeyPair(val privateKey: ByteArray, val publicKey: ByteArray)
     data class Ed25519KeyPair(val privateKey: ByteArray, val publicKey: ByteArray)
@@ -155,16 +155,57 @@ object AirPlayCrypto {
         return dest
     }
 
-    /** 12-byte nonce: four zero bytes followed by an eight-byte little-endian counter. */
-    fun nonce64(counter: Long): ByteArray {
-        val nonce = ByteArray(NONCE_SIZE)
+    /**
+     * In-place ChaCha20-Poly1305 decryption overwriting `[offset .. offset + sealedLength - 16)`.
+     * Returns the plaintext length (`sealedLength - 16`), or throws [InvalidCipherTextException]
+     * if MAC verification fails (leaving the ciphertext intact on native paths).
+     */
+    fun chachaOpenInPlace(
+        key: ByteArray,
+        nonce: ByteArray,
+        buffer: ByteArray,
+        offset: Int = 0,
+        sealedLength: Int = buffer.size - offset,
+        aad: ByteArray = EMPTY_BYTES,
+        aadOffset: Int = 0,
+        aadLength: Int = aad.size,
+    ): Int {
+        if (sealedLength < TAG_SIZE) throw InvalidCipherTextException("data too short")
+        val ptLen = sealedLength - TAG_SIZE
+        if (LegacyNative.isAvailable() && key.size == 32 && nonce.size == NONCE_SIZE) {
+            val rc = LegacyNative.chacha20Poly1305Open(
+                key, nonce, buffer, offset, sealedLength, aad, aadOffset, aadLength, buffer, offset,
+            )
+            if (rc == 0) return ptLen
+            if (rc == -1) throw InvalidCipherTextException("mac check in ChaCha20Poly1305 failed")
+        }
+        val cipher = bcCipher.get()!!
+        val aadSlice = if (aadOffset == 0 && aadLength == aad.size) aad else aad.copyOfRange(aadOffset, aadOffset + aadLength)
+        cipher.init(false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aadSlice))
+        val tmp = ByteArray(ptLen)
+        val processed = cipher.processBytes(buffer, offset, sealedLength, tmp, 0)
+        cipher.doFinal(tmp, processed)
+        tmp.copyInto(buffer, destinationOffset = offset, startIndex = 0, endIndex = ptLen)
+        return ptLen
+    }
+
+    /** Writes a 12-byte nonce (4 zero bytes + 8-byte LE counter) into [out] without allocating. */
+    fun writeNonce64(counter: Long, out: ByteArray) {
+        out[0] = 0
+        out[1] = 0
+        out[2] = 0
+        out[3] = 0
         var value = counter
         for (index in 4 until NONCE_SIZE) {
-            nonce[index] = value.toByte()
+            out[index] = value.toByte()
             value = value ushr 8
         }
-        return nonce
     }
+
+    /** 12-byte nonce: four zero bytes followed by an eight-byte little-endian counter. */
+    fun nonce64(counter: Long): ByteArray = ByteArray(NONCE_SIZE).also { writeNonce64(counter, it) }
+
+    private val EMPTY_BYTES = ByteArray(0)
 
     /** 12-byte nonce from an eight-byte ASCII label placed after four zero bytes. */
     fun nonceLabel(label: String): ByteArray {
