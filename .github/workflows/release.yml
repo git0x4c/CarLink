@@ -69,9 +69,15 @@ jobs:
             fi
           fi
 
+          is_prerelease="false"
+          if [ "${{ inputs.prerelease }}" = "true" ] || printf '%s' "$tag" | grep -Eiq '(alpha|beta|rc|pre)'; then
+            is_prerelease="true"
+          fi
+
           echo "version=${ver}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "apk=dist/CarPlayLegacy44-${ver}-ARMv7.apk" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${is_prerelease}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17 (API 19 Robolectric toolchain)
         uses: actions/setup-java@v4
@@ -191,7 +197,7 @@ jobs:
           name: CarPlayLegacy44 ${{ steps.meta.outputs.tag }}
           body_path: dist/release-notes.md
           draft: ${{ inputs.draft || false }}
-          prerelease: ${{ inputs.prerelease || false }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           files: |
             ${{ steps.meta.outputs.apk }}
             ${{ steps.meta.outputs.apk }}.sha256
