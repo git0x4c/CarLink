@@ -71,6 +71,12 @@ object CarPlayBonjourProtocol {
         return if (high == 0L) low else "$low,0x${high.toString(16)}"
     }
 
+    /** Short progressive backoff catches iPhone joining the AP quickly without hammering. */
+    fun probeRetryDelayMillis(attemptIndex: Int): Long =
+        PROBE_RETRY_DELAYS_MS[attemptIndex.coerceIn(0, PROBE_RETRY_DELAYS_MS.lastIndex)]
+
+    private val PROBE_RETRY_DELAYS_MS = longArrayOf(250L, 500L, 750L, 1_000L, 1_500L, 1_500L)
+
     fun airPlayTxtRecords(
         config: AirPlayConfig,
         identity: AirPlayIdentity,
@@ -532,7 +538,7 @@ class CarPlayBonjour(
             }
             if (closed) return null
             if (attempt + 1 < MAX_PROBE_ATTEMPTS) {
-                Thread.sleep(PROBE_RETRY_DELAY_MILLIS)
+                Thread.sleep(CarPlayBonjourProtocol.probeRetryDelayMillis(attempt))
             }
         }
         return CarPlayBonjourEvent.Probed(

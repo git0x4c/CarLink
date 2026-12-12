@@ -107,4 +107,18 @@ class LocalMfiAuthenticationClientTest {
         assertFalse(first.readCertificate().all { it == 0.toByte() })
         assertEquals(64, second.signChallenge(ByteArray(32) { it.toByte() }).size)
     }
+
+    @Test fun cachedLoaderReusesValidatedIdentityWithIndependentSignatureCallbacks() {
+        LocalMfiAuthenticationClient.clearCache()
+        val directory = identity()
+        var firstCalls = 0
+        var secondCalls = 0
+        val first = LocalMfiAuthenticationClient.loadCached(directory) { firstCalls++ }
+        val second = LocalMfiAuthenticationClient.loadCached(directory) { secondCalls++ }
+        assertArrayEquals(first.readCertificate(), second.readCertificate())
+        assertEquals(64, first.signChallenge(ByteArray(32) { 1 }).size)
+        assertEquals(64, second.signChallenge(ByteArray(32) { 2 }).size)
+        assertEquals(1, firstCalls)
+        assertEquals(1, secondCalls)
+    }
 }

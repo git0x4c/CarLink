@@ -105,9 +105,20 @@ class LegacyHomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        authReady = runCatching { DiPlayBootstrap.ensure(this) }.isSuccess
-        if (!authReady) toast("认证信息加载失败，无法连接 CarPlay")
+        authReady = true
         setContentView(buildContent())
+        if (!DiPlayBootstrap.isReady()) {
+            val appContext = applicationContext
+            worker.execute {
+                val ok = runCatching { DiPlayBootstrap.ensure(appContext) }.isSuccess
+                handler.post {
+                    if (isFinishing) return@post
+                    authReady = ok
+                    if (!ok) toast("认证信息加载失败，无法连接 CarPlay")
+                    refreshStatus()
+                }
+            }
+        }
         statusPolling = true
         handler.post(statusPoll)
     }
@@ -340,7 +351,12 @@ class LegacyHomeActivity : Activity() {
         } else {
             null
         }
-        return StatusSnapshot(bluetoothOn, iPhones, hotspot, AutoConnectSelfCheck.readiness(context))
+        return StatusSnapshot(
+            bluetoothOn = bluetoothOn,
+            iPhones = iPhones,
+            hotspot = hotspot,
+            readiness = AutoConnectSelfCheck.evaluate(context, mode, bluetoothOn, hotspot),
+        )
     }
 
     private fun phoneLabel(): String =
@@ -358,7 +374,7 @@ class LegacyHomeActivity : Activity() {
         autoHotspotStartAttempted = false
         autoConnectSteps = 0
         AutoConnectDiagnostics.record(this, "start", "attempt=$attempts")
-        handler.postDelayed(autoConnectStep, 700L)
+        handler.postDelayed(autoConnectStep, 200L)
     }
 
     private val autoConnectStep = object : Runnable {
@@ -444,7 +460,7 @@ class LegacyHomeActivity : Activity() {
                 when (val outcome = result.getOrNull()) {
                     is CarHotspotStartResult.Enabled, is CarHotspotStartResult.AlreadyEnabled -> {
                         AutoConnectDiagnostics.record(this, "hotspot-enabled")
-                        handler.postDelayed(autoConnectStep, 1_500L)
+                        handler.postDelayed(autoConnectStep, 300L)
                     }
                     else -> {
                         val reason = (outcome as? CarHotspotStartResult.Failure)?.reason?.name

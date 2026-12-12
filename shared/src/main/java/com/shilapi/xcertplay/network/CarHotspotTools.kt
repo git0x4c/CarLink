@@ -24,7 +24,7 @@ object CarHotspotTools {
     const val AOSP_STATE_ENABLED = 13
     const val AOSP_STATE_FAILED = 14
 
-    const val DEFAULT_POLL_INTERVAL_MILLIS = 500L
+    const val DEFAULT_POLL_INTERVAL_MILLIS = 200L
     const val DEFAULT_START_TIMEOUT_MILLIS = 15_000L
 
     fun read(context: Context): CarHotspotReadResult = try {

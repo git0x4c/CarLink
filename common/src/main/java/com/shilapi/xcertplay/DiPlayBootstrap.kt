@@ -12,6 +12,8 @@ import java.security.MessageDigest
 internal object DiPlayBootstrap {
     @Volatile private var ready = false
 
+    fun isReady(): Boolean = ready
+
     @Synchronized fun ensure(context: Context) {
         if (ready) return
         val privateData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -43,7 +45,7 @@ internal object DiPlayBootstrap {
                 staging.deleteRecursively()
             }
         }
-        LocalMfiAuthenticationClient.load(target)
+        LocalMfiAuthenticationClient.loadCached(target)
         AirPlayPersistence.saveMfiTarget(context, MfiTarget.LOCAL)
         AirPlayPersistence.saveDebugLogsEnabled(context, false)
         ready = true

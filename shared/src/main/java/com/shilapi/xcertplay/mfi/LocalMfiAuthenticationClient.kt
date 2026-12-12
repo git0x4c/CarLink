@@ -45,6 +45,54 @@ class LocalMfiAuthenticationClient private constructor(
         const val DIRECTORY = "offline-mfi"
         private const val MAX_FILE_BYTES = 16 * 1024
 
+        private class CachedIdentity(
+            val canonicalDir: String,
+            val keyLastModified: Long,
+            val certLastModified: Long,
+            val privateKey: PrivateKey,
+            val certificate: ByteArray,
+        )
+
+        private val cacheLock = Any()
+        @Volatile private var cachedIdentity: CachedIdentity? = null
+
+        /**
+         * Returns a client backed by the cached validated EC identity when the files in [directory]
+         * are unchanged, avoiding repeated disk reads and software ECDSA self-checks on Dalvik.
+         */
+        fun loadCached(directory: File, onSignature: (Int) -> Unit = {}): LocalMfiAuthenticationClient {
+            val canonicalDir = runCatching { directory.canonicalPath }.getOrElse { directory.absolutePath }
+            val keyFile = File(directory, "identity.pk8")
+            val certFile = File(directory, "certificate.p7b")
+            val keyMtime = keyFile.lastModified()
+            val certMtime = certFile.lastModified()
+            if (keyMtime > 0L && certMtime > 0L) {
+                val existing = cachedIdentity
+                if (existing != null &&
+                    existing.canonicalDir == canonicalDir &&
+                    existing.keyLastModified == keyMtime &&
+                    existing.certLastModified == certMtime
+                ) {
+                    return LocalMfiAuthenticationClient(existing.privateKey, existing.certificate, onSignature)
+                }
+            }
+            val loaded = load(directory, onSignature)
+            synchronized(cacheLock) {
+                cachedIdentity = CachedIdentity(
+                    canonicalDir = canonicalDir,
+                    keyLastModified = keyFile.lastModified(),
+                    certLastModified = certFile.lastModified(),
+                    privateKey = loaded.privateKey,
+                    certificate = loaded.certificate,
+                )
+            }
+            return loaded
+        }
+
+        internal fun clearCache() = synchronized(cacheLock) {
+            cachedIdentity = null
+        }
+
         fun load(directory: File, onSignature: (Int) -> Unit = {}): LocalMfiAuthenticationClient {
             require(directory.isDirectory) { "Offline MFi directory is missing or invalid" }
             val encodedKey = readBounded(File(directory, "identity.pk8"))

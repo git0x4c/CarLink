@@ -623,7 +623,7 @@ class CarPlayController(
         executor.execute {
             try {
                 val signatures = AtomicInteger(0)
-                val client = LocalMfiAuthenticationClient.load(directory) { size ->
+                val client = LocalMfiAuthenticationClient.loadCached(directory) { size ->
                     debugLog("mfi local signature count=${signatures.incrementAndGet()} digestBytes=$size")
                 }
                 if (closed || phase != Phase.MFI) return@execute
@@ -1087,9 +1087,27 @@ class CarPlayController(
                 },
             )
             bonjour = bonjourClient
-            bonjourClient.start()
-            markWirelessMilestone("bonjour-started")
-            debugLog("wireless Bonjour services started mode=interface iface=${hotspotInfo.interfaceName ?: "unknown"}")
+            // Start JmDNS registration in parallel with Bluetooth RFCOMM connect to overlap their
+            // latencies (~1-2 s saved on cold wireless bring-up and reconnect).
+            val bonjourReady = CountDownLatch(1)
+            val bonjourFailure = AtomicReference<Throwable?>()
+            Thread(
+                {
+                    try {
+                        bonjourClient.start()
+                        markWirelessMilestone("bonjour-started")
+                        debugLog("wireless Bonjour services started mode=interface iface=${hotspotInfo.interfaceName ?: "unknown"}")
+                    } catch (error: Throwable) {
+                        bonjourFailure.set(error)
+                    } finally {
+                        bonjourReady.countDown()
+                    }
+                },
+                "carplay-bonjour-start",
+            ).apply {
+                isDaemon = true
+                start()
+            }
             if (isStaleWirelessRun(generation)) {
                 closeWirelessStack()
                 return
@@ -1122,6 +1140,14 @@ class CarPlayController(
                 return
             }
             markWirelessMilestone("bt-connected")
+            if (!bonjourReady.await(BONJOUR_START_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                throw IOException("Timed out starting CarPlay Bonjour services")
+            }
+            bonjourFailure.get()?.let { throw it }
+            if (isStaleWirelessRun(generation)) {
+                closeWirelessStack()
+                return
+            }
             onStatus(CarPlayStatus.BluetoothReady)
             val channel = Iap2Session.openWireless(
                 stream,
@@ -2401,7 +2427,8 @@ class CarPlayController(
         private const val AUTO_START_HOTSPOT_TIMEOUT_MILLIS = 20_000L
         private const val AUTO_START_BLUETOOTH_TIMEOUT_MILLIS = 20_000L
         private const val AUTO_START_BLUETOOTH_POLL_MILLIS = 500L
-        private const val AUTO_START_HOTSPOT_SETTLE_MILLIS = 800L
+        private const val AUTO_START_HOTSPOT_SETTLE_MILLIS = 250L
+        private const val BONJOUR_START_TIMEOUT_MILLIS = 10_000L
         // Shared by every controller instance in the process: a restart rebuilds the controller,
         // and the throttle must survive that or one retry loop would hammer the hidden setter.
         @Volatile private var lastManualHotspotStartAt = 0L

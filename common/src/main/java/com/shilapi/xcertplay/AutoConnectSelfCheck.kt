@@ -29,20 +29,30 @@ internal object AutoConnectSelfCheck {
 
     fun readiness(context: Context): Readiness {
         val mode = AirPlayPersistence.loadWirelessHotspotMode(context)
-        val profileError = ManualHotspotValidation.error(
-            AirPlayPersistence.loadManualHotspotSsid(context),
-            AirPlayPersistence.loadManualHotspotPassphrase(context),
-        )
         val apState = hotspotEnabled(context, mode)
         val bluetoothEnabled = runCatching {
             context.systemService(BluetoothManager::class.java, "bluetooth")?.adapter?.isEnabled == true
         }.getOrDefault(false)
+        return evaluate(context, mode, bluetoothEnabled, apState)
+    }
+
+    /** Evaluates readiness using already-fetched radio states to avoid duplicate Binder IPC. */
+    fun evaluate(
+        context: Context,
+        mode: WirelessHotspotMode,
+        bluetoothEnabled: Boolean,
+        apEnabled: Boolean?,
+    ): Readiness {
+        val profileError = ManualHotspotValidation.error(
+            AirPlayPersistence.loadManualHotspotSsid(context),
+            AirPlayPersistence.loadManualHotspotPassphrase(context),
+        )
         return when {
             !DiPlayPreferences.autoConnect(context) -> Readiness.AUTO_CONNECT_OFF
             mode == WirelessHotspotMode.MANUAL && profileError != null -> Readiness.PROFILE_INCOMPLETE
             DiPlayPreferences.phoneAddress(context) == null -> Readiness.NO_PHONE
             !bluetoothEnabled -> Readiness.BLUETOOTH_OFF
-            mode == WirelessHotspotMode.MANUAL && apState == false &&
+            mode == WirelessHotspotMode.MANUAL && apEnabled == false &&
                 !DiPlayPreferences.autoStartHotspot(context) -> Readiness.HOTSPOT_OFF
             else -> Readiness.READY
         }
