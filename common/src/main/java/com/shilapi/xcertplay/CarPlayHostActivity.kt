@@ -390,6 +390,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val airPlayCommandExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val logLines = ArrayDeque<LogEntry>()
+    private var logUiDirty = false
     private val expireOldLogLines = Runnable { refreshLogView(System.currentTimeMillis()) }
     private val refreshPendingLogView = Runnable {
         logRefreshScheduled = false
@@ -3566,31 +3567,32 @@ class CarPlayHostActivity : ComponentActivity() {
             }
 
             override fun onDebugLog(message: String) {
-                if (!DiagnosticLogPolicy.shouldRecord(message, com.shilapi.xcertplay.host.BuildConfig.GL19_RELEASE)) return
-                if (DiagnosticRedactor.redact(message) == null) return
+                val filterChatter = !debugLogsEnabled || com.shilapi.xcertplay.host.BuildConfig.GL19_RELEASE
+                if (!DiagnosticLogPolicy.shouldRecord(message, filterChatter)) return
+                val safe = redactSingleLogLine(message) ?: return
+                val now = System.currentTimeMillis()
                 if (message.startsWith(CarPlayController.CONNECTION_DIAGNOSTIC_PREFIX + " ")) {
                     // Retain old-controller teardown evidence without accepting its UI/session state.
-                    AsyncDiagnosticLog.append(diagnosticLog, message)
+                    AsyncDiagnosticLog.appendPreRedacted(diagnosticLog, safe, now)
                     if (controllerGeneration == restartGeneration) {
                         runOnUiThread {
                             if (!hostUiDestroyed && !menuOpen && controllerGeneration == restartGeneration) {
-                                appendUiLogOnly(message)
+                                enqueueUiLogLine(safe, now)
                             }
                         }
                     }
                     return
                 }
+                if (controllerGeneration != restartGeneration) return
+                AsyncDiagnosticLog.appendPreRedacted(diagnosticLog, safe, now)
+                if (hostUiDestroyed) return
                 runOnUiThread {
                     if (hostUiDestroyed || controllerGeneration != restartGeneration) {
                         return@runOnUiThread
                     }
-                    DisplayDiagnosticSnapshot.record(this@CarPlayHostActivity, displayDiagnosticAttempt, message)
-                    if (menuOpen) return@runOnUiThread
-                    if (message.startsWith(PROTOCOL_TRACE_PREFIX)) {
-                        appendFileLog(message)
-                    } else {
-                        appendLog(message)
-                    }
+                    DisplayDiagnosticSnapshot.record(this@CarPlayHostActivity, displayDiagnosticAttempt, safe)
+                    if (menuOpen || message.startsWith(PROTOCOL_TRACE_PREFIX)) return@runOnUiThread
+                    enqueueUiLogLine(safe, now)
                 }
             }
         }
@@ -4524,7 +4526,11 @@ class CarPlayHostActivity : ComponentActivity() {
         connectionPanel?.visibility =
             if (!wide && activeScreenStreamTypes.isEmpty()) View.VISIBLE else View.GONE
         wideConnectionPanel?.visibility = if (wide && !mainVideoActive) View.VISIBLE else View.GONE
-        statusScrollView?.visibility = if (wide && !mainVideoActive) View.VISIBLE else View.GONE
+        val logVisible = wide && !mainVideoActive
+        statusScrollView?.visibility = if (logVisible) View.VISIBLE else View.GONE
+        if (logVisible && logUiDirty) {
+            refreshLogView(System.currentTimeMillis())
+        }
         updateLatestLogButton()
     }
 
@@ -4584,15 +4590,13 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun appendLog(message: String) {
         val safe = redactSingleLogLine(message) ?: return
         val now = System.currentTimeMillis()
-        if (com.shilapi.xcertplay.host.BuildConfig.GL19_RELEASE) AsyncDiagnosticLog.append(sessionLog, safe, now)
-        else sessionLog?.append(formattedLogLine(safe, now))
+        AsyncDiagnosticLog.appendPreRedacted(sessionLog, safe, now)
         enqueueUiLogLine(safe, now)
     }
 
     private fun appendFileLog(message: String) {
         val safe = redactSingleLogLine(message) ?: return
-        if (com.shilapi.xcertplay.host.BuildConfig.GL19_RELEASE) AsyncDiagnosticLog.append(sessionLog, safe)
-        else sessionLog?.append(formattedLogLine(safe, System.currentTimeMillis()))
+        AsyncDiagnosticLog.appendPreRedacted(sessionLog, safe)
     }
 
     /** Adds a current-generation connection diagnostic already written to its async file log. */
@@ -4610,12 +4614,19 @@ class CarPlayHostActivity : ComponentActivity() {
         val update = Runnable {
             if (hostUiDestroyed) return@Runnable
             keyDiagnostics.update(message)
-            keyDiagnosticsView?.apply {
-                text = keyDiagnostics.summary()
-                visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+            val logsVisible = statusScrollView?.visibility == View.VISIBLE
+            if (logsVisible) {
+                keyDiagnosticsView?.apply {
+                    text = keyDiagnostics.summary()
+                    visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                }
             }
             while (logLines.size >= MAX_VISIBLE_LOG_LINES) logLines.removeFirst()
             logLines.addLast(LogEntry(timestampMillis, formattedLogLine(message, timestampMillis)))
+            if (!logsVisible) {
+                logUiDirty = true
+                return@Runnable
+            }
             if (!logRefreshScheduled) {
                 logRefreshScheduled = true
                 mainHandler.postDelayed(refreshPendingLogView, LOG_UI_REFRESH_INTERVAL_MILLIS)
@@ -4625,7 +4636,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun formattedLogLine(message: String, nowMillis: Long): String =
-        "${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(nowMillis))}  $message"
+        "${AsyncDiagnosticLog.formatTime(nowMillis)}  $message"
 
     private fun initializeSessionLog() {
         val logFile = File(File(filesDir, "logs"), "diplay.log")
@@ -4643,9 +4654,19 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun refreshLogView(nowMillis: Long) {
+        logUiDirty = false
+        val logsVisible = statusScrollView?.visibility == View.VISIBLE
         val cutoff = nowMillis - LOG_RETENTION_MILLIS
         while (logLines.firstOrNull()?.timestampMillis?.let { it <= cutoff } == true) {
             logLines.removeFirst()
+        }
+        if (!logsVisible) {
+            mainHandler.removeCallbacks(expireOldLogLines)
+            return
+        }
+        keyDiagnosticsView?.apply {
+            text = keyDiagnostics.summary()
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         statusView?.text = logLines.joinToString("\n") { it.text }
         if (logFollowLatest) scrollLogsToBottom(force = true)

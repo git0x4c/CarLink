@@ -64,6 +64,7 @@ internal object LegacyDiagnosticExport {
         }
         val authentication = runCatching { DiPlayBootstrap.ensure(context) }.isSuccess
 
+        val flushed = com.shilapi.xcertplay.AsyncDiagnosticLog.awaitIdle(2_000L)
         return buildString {
             appendLine("--- CarPlayLegacy44 diagnostics ---")
             appendLine("Generated: $stamp")
@@ -100,7 +101,7 @@ internal object LegacyDiagnosticExport {
             appendLine(AutoConnectSelfCheck.report(context))
             appendLine(AutoConnectDiagnostics.report(context))
             appendLine(StartupDiagnosticSnapshot.report(context))
-            appendLine(AudioBehaviorDiagnostics.exportSummary(false))
+            appendLine(AudioBehaviorDiagnostics.exportSummary(flushed))
             appendLine()
             for (name in SessionLogFile.REPORT_NAMES) {
                 val file = File(context.filesDir, "logs/$name")

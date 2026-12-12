@@ -6,6 +6,7 @@ import java.util.ArrayDeque
 /** One daemon writer, with at most [maxPending] queued entries plus its active write. */
 internal class BoundedDiagnosticWriter<T : Any>(
     private val maxPending: Int = 64,
+    private val onIdle: () -> Unit = {},
     private val write: (T) -> Unit,
 ) : Closeable {
     private val monitor = Object()
@@ -48,6 +49,8 @@ internal class BoundedDiagnosticWriter<T : Any>(
             // Disk failures or a broken diagnostic callback must not stop later writes.
             try {
                 runCatching { write(next) }
+                val becameIdle = synchronized(monitor) { pending.isEmpty() }
+                if (becameIdle) runCatching { onIdle() }
             } finally {
                 synchronized(monitor) {
                     active = false
