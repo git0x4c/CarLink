@@ -73,4 +73,20 @@ class VideoDecodeQueueTest {
         assertEquals(3, attempts)
         assertEquals(-1, VideoInputPump.acquire(running = { false }, drain = { fail() }, dequeue = { fail(); 0 }))
     }
+
+    @Test fun discardedOversizedAndClearedFramesReleasePooledBuffers() {
+        var releases = 0
+        val queue = VideoDecodeQueue(maxFrames = 2, maxBytes = 10)
+        queue.offer(VideoJob.Frame(ByteArray(32), length = 4, releaser = { releases++ }))
+        queue.offer(VideoJob.Frame(ByteArray(32), length = 4, releaser = { releases++ }))
+        // Third frame triggers overflow discard of first two.
+        queue.offer(VideoJob.Frame(ByteArray(32), length = 4, releaser = { releases++ }))
+        assertEquals(2, releases)
+        // Oversized frame is discarded and released immediately.
+        queue.offer(VideoJob.Frame(ByteArray(32), length = 20, releaser = { releases++ }))
+        assertEquals(4, releases)
+        queue.offer(VideoJob.Frame(ByteArray(32), length = 3, releaser = { releases++ }))
+        queue.clear()
+        assertEquals(5, releases)
+    }
 }

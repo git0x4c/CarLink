@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.airplay
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -30,5 +31,14 @@ class ScreenCodecTest {
 
         assertSame(payload, ScreenCodec.lengthPrefixedToAnnexB(payload))
         assertArrayEquals(original, payload)
+    }
+
+    @Test
+    fun lengthBoundedConversionWorksInsideOversizedPooledBuffer() {
+        val pooled = ByteArray(32) { 0x7f.toByte() }
+        byteArrayOf(0, 0, 0, 2, 0x65, 0x11).copyInto(pooled, 0)
+        assertSame(pooled, ScreenCodec.lengthPrefixedToAnnexB(pooled, length = 6))
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1, 0x65, 0x11), pooled.copyOf(6))
+        assertEquals(0x7f.toByte(), pooled[6])
     }
 }

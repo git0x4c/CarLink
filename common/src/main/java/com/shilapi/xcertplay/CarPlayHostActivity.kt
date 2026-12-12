@@ -1022,8 +1022,9 @@ class CarPlayHostActivity : ComponentActivity() {
         stageStatusView?.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
         updateDebugOverlays()
         scrollLogsToBottom()
-        videoView?.post {
-            val view = videoView ?: return@post
+        val sizeAnchor: View? = videoView ?: gestureOverlay
+        sizeAnchor?.post {
+            val view = videoView ?: gestureOverlay ?: return@post
             scheduleDisplaySize(view.width, view.height)
         }
     }
@@ -1071,16 +1072,20 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun buildContentView(): View {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val video = TextureView(this).apply {
-            isOpaque = false
-            surfaceTextureListener = textureListener
+        val video = if (Build.VERSION.SDK_INT >= 20) {
+            TextureView(this).apply {
+                isOpaque = false
+                surfaceTextureListener = textureListener
+            }
+        } else {
+            null
         }
         val gestureLayer = View(this).apply {
             isClickable = true
             setOnTouchListener { view, event -> onHostTouch(view, event) }
         }
         com.shilapi.xcertplay.media.H52LegacySurface.install(this, root, video)
-        root.addView(video, FrameLayout.LayoutParams(-1, -1))
+        if (video != null) root.addView(video, FrameLayout.LayoutParams(-1, -1))
         root.addView(gestureLayer, FrameLayout.LayoutParams(-1, -1))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3442,8 +3447,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun refreshDisplaySizeAfterLayout() {
-        videoView?.post {
-            val view = videoView ?: return@post
+        val sizeAnchor: View? = videoView ?: gestureOverlay
+        sizeAnchor?.post {
+            val view = videoView ?: gestureOverlay ?: return@post
             scheduleDisplaySize(view.width, view.height)
         }
     }

@@ -17,6 +17,7 @@ import com.shilapi.xcertplay.airplay.AudioStreamId
 import com.shilapi.xcertplay.airplay.MediaSink
 import com.shilapi.xcertplay.airplay.MicrophoneConfig
 import com.shilapi.xcertplay.airplay.VideoCodec
+import com.shilapi.xcertplay.airplay.VideoFrameBuffer
 import com.shilapi.xcertplay.airplay.toHexString
 import com.shilapi.xcertplay.compat.getOrPutCompat
 import com.shilapi.xcertplay.compat.systemService
@@ -443,6 +444,15 @@ class AndroidMediaSink(
         mirrorDecoders(type).forEach { it.submit(naluBytes) }
     }
 
+    override fun onVideoFrameBuffer(type: Int, frame: VideoFrameBuffer) {
+        val mirrors = mirrorDecoders(type)
+        if (mirrors.isNotEmpty()) {
+            val copy = frame.copyBytes()
+            mirrors.forEach { it.submit(copy) }
+        }
+        videoDecoder(type).submit(frame)
+    }
+
     override fun onScreenStreamActive(type: Int, active: Boolean) {
         if (!active) {
             videoRecoveryHandlers.remove(type)
@@ -637,6 +647,11 @@ private class VideoDecoder(
         queue.offer(VideoJob.Frame(nalus))
     }
 
+    fun submit(frame: VideoFrameBuffer) {
+        stats.onReceived(frame.length)
+        queue.offer(VideoJob.Frame(frame.data, frame.length, releaser = frame::release))
+    }
+
     fun setSurface(surface: Surface?) {
         queue.offer(VideoJob.SurfaceChanged(surface))
     }
@@ -655,13 +670,15 @@ private class VideoDecoder(
                 try {
                     when (job) {
                         is VideoJob.Config -> configureDecoder(job)
-                        is VideoJob.Frame -> {
+                        is VideoJob.Frame -> try {
                             val nowNs = System.nanoTime()
                             val queueWaitNs = nowNs - job.receivedNs
                             if (queueWaitNs > MAX_FRAME_AGE_NS) {
                                 queue.discardFrames()
                                 recover("video backlog exceeded 250 ms")
-                            } else feed(job.nalus, queueWaitNs)
+                            } else feed(job.nalus, job.length, queueWaitNs)
+                        } finally {
+                            job.release()
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface)
                         is VideoJob.Resync -> recover("video queue overflow")
@@ -681,6 +698,7 @@ private class VideoDecoder(
         } catch (_: InterruptedException) {
             // Worker shut down.
         } finally {
+            queue.clear()
             releaseDecoder()
         }
     }
@@ -848,12 +866,21 @@ private class VideoDecoder(
         }
     }
 
-    private fun feed(nalus: ByteArray, queueWaitNs: Long) {
-        val annexB = MediaCodecSupport.toAnnexB(nalus)
+    private fun feed(nalus: ByteArray, length: Int, queueWaitNs: Long) {
+        val annexB: ByteArray
+        val annexBLength: Int
+        if (MediaCodecSupport.startsWithAnnexBStartCode(nalus, length)) {
+            annexB = nalus
+            annexBLength = length
+        } else {
+            val slice = if (length == nalus.size) nalus else nalus.copyOf(length)
+            annexB = MediaCodecSupport.toAnnexB(slice)
+            annexBLength = annexB.size
+        }
         val config = lastConfig ?: return
         if (outputSurface == null) return
-        if (annexB.isEmpty()) { recover("invalid video access unit"); return }
-        if (!referenceChain.accepts(annexB, config.codec)) {
+        if (annexBLength <= 0) { recover("invalid video access unit"); return }
+        if (!referenceChain.accepts(annexB, config.codec, annexBLength)) {
             requestKeyFrameIfDue()
             return
         }
@@ -861,10 +888,13 @@ private class VideoDecoder(
         val codec = decoder ?: return
         if (!submittedFrameLogged) {
             submittedFrameLogged = true
+            val headCount = minOf(annexBLength, 16)
+            val headHex = buildString(headCount * 2) {
+                for (i in 0 until headCount) append("%02x".format(annexB[i].toInt() and 0xff))
+            }
             Log.i(
                 TAG,
-                "video decoder first input avcc=${nalus.size} annexB=${annexB.size} " +
-                    "head=${annexB.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }}",
+                "video decoder first input avcc=$length annexB=$annexBLength head=$headHex",
             )
         }
         val codecInStartNs = System.nanoTime()
@@ -875,9 +905,9 @@ private class VideoDecoder(
         if (index < 0) { recover("video decoder input stalled"); return }
         val input = checkNotNull(decoderInputBuffer(codec, index)) { "Decoder input buffer unavailable" }
         input.clear()
-        if (annexB.size <= input.remaining()) {
-            input.put(annexB)
-            codec.queueInputBuffer(index, 0, annexB.size, System.nanoTime() / 1000, 0)
+        if (annexBLength <= input.remaining()) {
+            input.put(annexB, 0, annexBLength)
+            codec.queueInputBuffer(index, 0, annexBLength, System.nanoTime() / 1000, 0)
             framesInFlight++
             referenceChain.onQueued()
         } else {

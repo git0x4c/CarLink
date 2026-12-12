@@ -7,8 +7,14 @@ import java.util.concurrent.TimeUnit
 
 internal sealed interface VideoJob {
     data class Config(val codec: VideoCodec, val codecData: ByteArray) : VideoJob
-    data class Frame(val nalus: ByteArray, val receivedNs: Long = System.nanoTime()) : VideoJob {
+    class Frame(
+        val nalus: ByteArray,
+        val length: Int = nalus.size,
+        val receivedNs: Long = System.nanoTime(),
+        private val releaser: (() -> Unit)? = null,
+    ) : VideoJob {
         @JvmField internal var queueEpoch: Long = 0L
+        fun release() { releaser?.invoke() }
     }
     data class SurfaceChanged(val surface: Surface?) : VideoJob
     data object Resync : VideoJob
@@ -19,8 +25,8 @@ internal class VideoReferenceChain {
     var needsKeyFrame = true
         private set
     fun reset() { needsKeyFrame = true }
-    fun accepts(bytes: ByteArray, codec: VideoCodec): Boolean =
-        !needsKeyFrame || MediaCodecSupport.isRandomAccess(bytes, codec)
+    fun accepts(bytes: ByteArray, codec: VideoCodec, length: Int = bytes.size): Boolean =
+        !needsKeyFrame || MediaCodecSupport.isRandomAccess(bytes, length, codec)
     fun onQueued() { needsKeyFrame = false }
 }
 
@@ -37,15 +43,18 @@ internal class VideoDecodeQueue(
 
     @Synchronized fun offer(job: VideoJob) {
         if (job is VideoJob.Frame) {
-            if (queuedFrames >= maxFrames || queuedBytes + job.nalus.size > maxBytes) {
+            if (queuedFrames >= maxFrames || queuedBytes + job.length > maxBytes) {
                 discardFrames()
                 jobs.offer(VideoJob.Resync)
             }
             // A single oversized frame is also a lost reference chain.
-            if (job.nalus.size > maxBytes) return
+            if (job.length > maxBytes) {
+                job.release()
+                return
+            }
             job.queueEpoch = discardEpoch
             queuedFrames++
-            queuedBytes += job.nalus.size
+            queuedBytes += job.length
         }
         jobs.offer(job)
     }
@@ -54,10 +63,26 @@ internal class VideoDecodeQueue(
         // Collection.removeIf is a Java default method added in API 24; use the iterator on 4.3.
         val iterator = jobs.iterator()
         while (iterator.hasNext()) {
-            when (iterator.next()) {
-                is VideoJob.Frame, is VideoJob.Resync -> iterator.remove()
+            when (val item = iterator.next()) {
+                is VideoJob.Frame -> {
+                    iterator.remove()
+                    item.release()
+                }
+                is VideoJob.Resync -> iterator.remove()
                 else -> Unit
             }
+        }
+        discardEpoch++
+        queuedFrames = 0
+        queuedBytes = 0L
+    }
+
+    @Synchronized fun clear() {
+        val iterator = jobs.iterator()
+        while (iterator.hasNext()) {
+            val item = iterator.next()
+            iterator.remove()
+            if (item is VideoJob.Frame) item.release()
         }
         discardEpoch++
         queuedFrames = 0
@@ -70,7 +95,7 @@ internal class VideoDecodeQueue(
             synchronized(this) {
                 if (job.queueEpoch == discardEpoch) {
                     if (queuedFrames > 0) queuedFrames--
-                    queuedBytes = (queuedBytes - job.nalus.size).coerceAtLeast(0L)
+                    queuedBytes = (queuedBytes - job.length).coerceAtLeast(0L)
                 }
             }
         }

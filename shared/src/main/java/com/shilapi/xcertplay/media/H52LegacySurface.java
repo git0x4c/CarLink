@@ -11,7 +11,7 @@ public final class H52LegacySurface extends SurfaceView implements SurfaceHolder
  private H52LegacySurface(Activity activity){super(activity);host=activity;getHolder().addCallback(this);}
  public static void install(Activity host,FrameLayout root,TextureView texture){
   if(Build.VERSION.SDK_INT>=20)return;
-  texture.setSurfaceTextureListener(null);texture.setAlpha(0f);
+  if(texture!=null){texture.setSurfaceTextureListener(null);texture.setAlpha(0f);}
   root.addView(new H52LegacySurface(host),0,new FrameLayout.LayoutParams(-1,-1));
  }
  private Field field(String name)throws Exception{Field f=host.getClass().getDeclaredField(name);f.setAccessible(true);return f;}
