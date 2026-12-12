@@ -75,21 +75,60 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         var failure: Throwable? = null
         val stats = StreamReceiveStats("video", onDiagnostic)
         val header = ByteArray(HEADER_LEN)
+        var perfWindowStartNs = System.nanoTime()
+        var perfFrames = 0
+        var perfReadSumNs = 0L
+        var perfDecryptSumNs = 0L
+        var perfDecryptMaxNs = 0L
         try {
             val input = BufferedInputStream(sock.getInputStream(), INPUT_STREAM_BUFFER_BYTES)
             while (!closed.get()) {
                 stats.reading()
+                val readStartNs = System.nanoTime()
                 if (!readFullyInto(input, header, HEADER_LEN)) break
                 val bodySize = readU32Le(header, 0)
                 if (bodySize > MAX_BODY) break
                 val body = readFully(input, bodySize) ?: break
+                val readElapsedNs = System.nanoTime() - readStartNs
                 stats.received(HEADER_LEN + bodySize)
-                onMessage(header, body)
+                val decryptNs = onMessage(header, body)
+                if (decryptNs >= 0L) {
+                    perfFrames++
+                    perfReadSumNs += readElapsedNs
+                    perfDecryptSumNs += decryptNs
+                    if (decryptNs > perfDecryptMaxNs) perfDecryptMaxNs = decryptNs
+                    val nowNs = System.nanoTime()
+                    if (nowNs - perfWindowStartNs >= PERF_WINDOW_NS) {
+                        val n = perfFrames.toLong()
+                        onDiagnostic(
+                            "PERF video.rx n=$perfFrames " +
+                                "readAvgUs=${perfReadSumNs / n / 1000} " +
+                                "decryptAvgUs=${perfDecryptSumNs / n / 1000} " +
+                                "decryptMaxUs=${perfDecryptMaxNs / 1000} " +
+                                "poolHit=0 poolMiss=$perfFrames",
+                        )
+                        perfWindowStartNs = nowNs
+                        perfFrames = 0
+                        perfReadSumNs = 0L
+                        perfDecryptSumNs = 0L
+                        perfDecryptMaxNs = 0L
+                    }
+                }
                 stats.processed()
             }
         } catch (error: Exception) {
             failure = error
         } finally {
+            if (perfFrames > 0) {
+                val n = perfFrames.toLong()
+                onDiagnostic(
+                    "PERF video.rx n=$perfFrames " +
+                        "readAvgUs=${perfReadSumNs / n / 1000} " +
+                        "decryptAvgUs=${perfDecryptSumNs / n / 1000} " +
+                        "decryptMaxUs=${perfDecryptMaxNs / 1000} " +
+                        "poolHit=0 poolMiss=$perfFrames",
+                )
+            }
             stats.flush(ended = true)
             if (socket === sock) socket = null
             safeClose(sock)
@@ -97,15 +136,18 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         }
     }
 
-    private fun onMessage(header: ByteArray, body: ByteArray) {
+    /** Returns decryption elapsed nanoseconds for video frames, or -1 for config/other opcodes. */
+    private fun onMessage(header: ByteArray, body: ByteArray): Long {
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
+                val decryptStartNs = System.nanoTime()
                 val payload = if (body.size >= ScreenCodec.TAG_SIZE) {
                     ScreenCodec.decryptFrame(key, frameCounter.get(), header, body)
                         .also { frameCounter.incrementAndGet() }
                 } else {
                     body
                 }
+                val decryptElapsedNs = System.nanoTime() - decryptStartNs
                 if (firstFrameLogged.compareAndSet(false, true)) {
                     Log.i(
                         TAG,
@@ -114,6 +156,7 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
                     )
                 }
                 listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
+                return decryptElapsedNs
             }
             OP_VIDEO_CONFIG -> {
                 val (codec, codecData) = ScreenCodec.detectConfig(body)
@@ -122,6 +165,7 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
                 listener.onConfig(codecData)
             }
         }
+        return -1L
     }
 
     private fun readFully(input: InputStream, length: Int): ByteArray? {
@@ -149,6 +193,7 @@ class ScreenStream(private val key: ByteArray, private val onDiagnostic: (String
         const val MAX_BODY = 8 * 1024 * 1024
         const val VIDEO_RECEIVE_BUFFER_BYTES = 512 * 1024
         const val INPUT_STREAM_BUFFER_BYTES = 64 * 1024
+        const val PERF_WINDOW_NS = 5_000_000_000L
     }
 }
 

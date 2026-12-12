@@ -96,6 +96,12 @@ internal object LegacyDiagnosticExport {
                     "geelyRouting=${AirPlayPersistence.loadGeelyAudioRouting(context)}",
             )
             appendLine("Crypto: chacha=${com.shilapi.xcertplay.airplay.AirPlayCrypto.chachaImplementation}")
+            appendLine(
+                "PERF caps api=${Build.VERSION.SDK_INT} abi=${primaryAbi()} " +
+                    "cores=${Runtime.getRuntime().availableProcessors().coerceAtLeast(1)} " +
+                    "heapMaxMb=${Runtime.getRuntime().maxMemory() / (1024L * 1024L)} " +
+                    "chacha=${com.shilapi.xcertplay.airplay.AirPlayCrypto.chachaImplementation}",
+            )
             appendLine("MFi target: ${mfiTargetName(AirPlayPersistence.loadMfiTarget(context))}; authentication ready: $authentication")
             appendLine()
             appendLine(AutoConnectSelfCheck.report(context))
@@ -118,4 +124,12 @@ internal object LegacyDiagnosticExport {
         MfiTarget.I2C -> "I2C"
         MfiTarget.REMOTE -> "REMOTE"
     }
+
+    @Suppress("DEPRECATION")
+    private fun primaryAbi(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifEmpty { Build.CPU_ABI ?: "unknown" }
+        } else {
+            Build.CPU_ABI ?: "unknown"
+        }
 }

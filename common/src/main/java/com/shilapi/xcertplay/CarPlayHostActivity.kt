@@ -381,6 +381,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var reconnectScheduled = false
     private var sessionLog: SessionLogFile? = null
     private var audioBehaviorDiagnostics: AudioBehaviorDiagnostics? = null
+    private var systemMetrics: LegacySystemMetrics? = null
     private var gestureSequenceActive = false
     private var gestureTracking = false
     private var gestureStartX = 0f
@@ -1060,6 +1061,8 @@ class CarPlayHostActivity : ComponentActivity() {
         currentSurfaceTexture = null
         audioBehaviorDiagnostics?.close()
         audioBehaviorDiagnostics = null
+        systemMetrics?.close()
+        systemMetrics = null
         sessionLog?.append("Activity destroyed")
         sessionLog?.close()
         sessionLog = null
@@ -4651,6 +4654,8 @@ class CarPlayHostActivity : ComponentActivity() {
         sessionLog = activeLog
         AudioBehaviorDiagnostics.record(activeLog, "sessionAudioConfig rendererFocus=${AirPlayPersistence.loadAudioFocusEnabled(this)} geelyRouting=${AirPlayPersistence.loadGeelyAudioRouting(this)}")
         audioBehaviorDiagnostics = AudioBehaviorDiagnostics(applicationContext, activeLog).also { it.start() }
+        systemMetrics?.close()
+        systemMetrics = LegacySystemMetrics(activeLog).also { it.start() }
     }
 
     private fun refreshLogView(nowMillis: Long) {

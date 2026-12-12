@@ -251,6 +251,11 @@ class CarPlayController(
     private val wirelessActiveReported = AtomicBoolean(false)
     private val wirelessGeneration = AtomicInteger(0)
     private val wirelessConnectionProof = WirelessConnectionProof<AirPlaySession>()
+    private val wirelessProfiler = WirelessConnectProfiler()
+
+    private fun markWirelessMilestone(stage: String) {
+        wirelessProfiler.mark(stage)?.let(::debugLog)
+    }
 
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
@@ -302,6 +307,10 @@ class CarPlayController(
             }
             debugLog("AirPlay session ended peer=${session.host}")
             uiListener?.onSessionEnded(session)
+        }
+
+        override fun onVideoFrameRendered(session: AirPlaySession) {
+            uiListener?.onVideoFrameRendered(session)
         }
 
         override fun onTransportError(message: String) {
@@ -620,6 +629,7 @@ class CarPlayController(
                 if (closed || phase != Phase.MFI) return@execute
                 mfiSession = MfiSession(client, null)
                 debugLog("mfi local offline ready protocolMajor=${client.protocolMajor()} certificateBytes=${client.readCertificate().size}")
+                if (config.transport == CarPlayTransport.WIRELESS) markWirelessMilestone("mfi-ready")
                 onStatus(CarPlayStatus.MfiReady)
                 startPhone()
             } catch (error: Throwable) {
@@ -911,6 +921,7 @@ class CarPlayController(
         diagnosticRun.incrementAndGet()
         availabilityPollGeneration.incrementAndGet()
         phase = Phase.WIRELESS
+        wirelessProfiler.reset()
         wirelessHandoffRequested.set(false)
         wirelessTunnelReady.set(false)
         wirelessActiveReported.set(false)
@@ -954,6 +965,7 @@ class CarPlayController(
                 closeWirelessStack()
                 return
             }
+            markWirelessMilestone("hotspot-ready")
             val startedHotspot = hotspot
             wirelessConnectionProof.begin(generation) {
                 if (!isStaleWirelessRun(generation)) startedHotspot?.onCarPlayConfirmed()
@@ -1047,6 +1059,7 @@ class CarPlayController(
             }
             val listenerPort = service.boundPort() ?: wirelessAirPlayConfig.port
             val advertisedAirPlayConfig = wirelessAirPlayConfig.copy(port = listenerPort)
+            markWirelessMilestone("airplay-bound")
             debugLog(
                 "wireless AirPlay listener attached bind=$hostAddressText " +
                     "port=$listenerPort" +
@@ -1066,10 +1079,16 @@ class CarPlayController(
                 // The car hotspot previously used system NSD, which could resolve another interface
                 // or IPv6 while the listener/probe was bound to the AP's IPv4 address.
                 useInterfaceMdns = true,
-                onEvent = { event -> debugLog("wireless bonjour: ${event.diagnosticSummary()}") },
+                onEvent = { event ->
+                    if (event is com.shilapi.xcertplay.network.CarPlayBonjourEvent.Resolved) {
+                        markWirelessMilestone("bonjour-resolved")
+                    }
+                    debugLog("wireless bonjour: ${event.diagnosticSummary()}")
+                },
             )
             bonjour = bonjourClient
             bonjourClient.start()
+            markWirelessMilestone("bonjour-started")
             debugLog("wireless Bonjour services started mode=interface iface=${hotspotInfo.interfaceName ?: "unknown"}")
             if (isStaleWirelessRun(generation)) {
                 closeWirelessStack()
@@ -1102,6 +1121,7 @@ class CarPlayController(
                 closeWirelessStack()
                 return
             }
+            markWirelessMilestone("bt-connected")
             onStatus(CarPlayStatus.BluetoothReady)
             val channel = Iap2Session.openWireless(
                 stream,
@@ -1149,13 +1169,19 @@ class CarPlayController(
                 onStage = { stage ->
                     if (!isStaleWirelessRun(generation) && !wirelessActiveReported.get()) {
                         when (stage) {
-                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.IDENTIFIED ->
+                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.IDENTIFIED -> {
+                                markWirelessMilestone("iap2-identified")
                                 onStatus(CarPlayStatus.WirelessIdentified)
-                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.AUTHENTICATED ->
+                            }
+                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.AUTHENTICATED -> {
+                                markWirelessMilestone("iap2-authenticated")
                                 onStatus(CarPlayStatus.WirelessAuthenticated)
+                            }
                             com.shilapi.xcertplay.transport.Iap2WirelessControlStage.WIFI_CONFIG_SENT,
-                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.POST_TRANSPORT_WIFI_CONFIG_SENT ->
+                            com.shilapi.xcertplay.transport.Iap2WirelessControlStage.POST_TRANSPORT_WIFI_CONFIG_SENT -> {
+                                markWirelessMilestone("wifi-config-sent")
                                 onStatus(CarPlayStatus.WaitingForWifiJoin)
+                            }
                             else -> Unit
                         }
                     }
@@ -1289,6 +1315,7 @@ class CarPlayController(
         object : AirPlaySessionListener by sessionListener {
             override fun onSessionActive(session: AirPlaySession) {
                 if (isStaleWirelessRun(generation)) return
+                markWirelessMilestone("airplay-active")
                 wirelessConnectionProof.activate(generation, session)
                 sessionListener.onSessionActive(session)
             }
@@ -1301,7 +1328,9 @@ class CarPlayController(
 
             override fun onVideoFrameRendered(session: AirPlaySession) {
                 if (isStaleWirelessRun(generation) || activeSession !== session) return
+                markWirelessMilestone("first-frame")
                 wirelessConnectionProof.rendered(generation, session)
+                sessionListener.onVideoFrameRendered(session)
             }
 
             // Passed on explicitly: without these the car's video player never opened over Wi-Fi.

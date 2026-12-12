@@ -656,10 +656,12 @@ private class VideoDecoder(
                     when (job) {
                         is VideoJob.Config -> configureDecoder(job)
                         is VideoJob.Frame -> {
-                            if (System.nanoTime() - job.receivedNs > MAX_FRAME_AGE_NS) {
+                            val nowNs = System.nanoTime()
+                            val queueWaitNs = nowNs - job.receivedNs
+                            if (queueWaitNs > MAX_FRAME_AGE_NS) {
                                 queue.discardFrames()
                                 recover("video backlog exceeded 250 ms")
-                            } else feed(job.nalus)
+                            } else feed(job.nalus, queueWaitNs)
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface)
                         is VideoJob.Resync -> recover("video queue overflow")
@@ -846,7 +848,7 @@ private class VideoDecoder(
         }
     }
 
-    private fun feed(nalus: ByteArray) {
+    private fun feed(nalus: ByteArray, queueWaitNs: Long) {
         val annexB = MediaCodecSupport.toAnnexB(nalus)
         val config = lastConfig ?: return
         if (outputSurface == null) return
@@ -865,6 +867,7 @@ private class VideoDecoder(
                     "head=${annexB.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }}",
             )
         }
+        val codecInStartNs = System.nanoTime()
         val index = VideoInputPump.acquire(
             running = { running }, drain = { drainOutput(codec) },
             dequeue = { codec.dequeueInputBuffer(INPUT_TIMEOUT_US) },
@@ -881,7 +884,11 @@ private class VideoDecoder(
             recover("video frame exceeded codec input capacity")
             return
         }
+        val codecInNs = System.nanoTime() - codecInStartNs
+        val drainStartNs = System.nanoTime()
         drainOutput(codec)
+        val drainNs = System.nanoTime() - drainStartNs
+        stats.onDecodedInput(queueWaitNs, codecInNs, drainNs)
     }
 
     private fun decoderInputBuffer(codec: MediaCodec, index: Int): ByteBuffer? =
