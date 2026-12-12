@@ -372,6 +372,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var lastFailureAdvice: String? = null
     private var lastConfirmedStage: String? = null
     private var darkMode = false
+    private var hotspotSelfHealAttempted = false
     private var lastConfiguration: Configuration? = null
     private var activeAirPlaySession: AirPlaySession? = null
     private val activeScreenStreamTypes = mutableSetOf<Int>()
@@ -483,7 +484,7 @@ class CarPlayHostActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()
         lastConfiguration = Configuration(resources.configuration)
-        darkMode = nightModeOrNull(resources.configuration.uiMode) ?: false
+        darkMode = NightModePolicy.resolveNow(this, resources.configuration.uiMode) ?: false
         advancedAudioChannelMappingSupported =
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
         airPlayIdentity = AirPlayPersistence.loadIdentity(this)
@@ -3513,6 +3514,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     CarPlayBackgroundSession.active = true
                     if (hostUiDestroyed) return@runOnUiThread
                     reconnectAttempts = 0
+                    hotspotSelfHealAttempted = false
                     lastFailureMessage = null
                     lastFailureAdvice = null
                     currentConnectionStatus = null
@@ -3633,6 +3635,13 @@ class CarPlayHostActivity : ComponentActivity() {
                     is CarPlayStatus.Failed -> if (status.wifiResetRequired) {
                         wifiRecoveryButton?.visibility = View.VISIBLE
                         wideWifiRecoveryButton?.visibility = View.VISIBLE
+                    } else if (status.message.startsWith("Manual hotspot SSID does not match") &&
+                        !hotspotSelfHealAttempted
+                    ) {
+                        wifiRecoveryButton?.visibility = View.GONE
+                        wideWifiRecoveryButton?.visibility = View.GONE
+                        hotspotSelfHealAttempted = true
+                        attemptHotspotSelfHeal(description)
                     } else {
                         wifiRecoveryButton?.visibility = View.GONE
                         wideWifiRecoveryButton?.visibility = View.GONE
@@ -3682,6 +3691,10 @@ class CarPlayHostActivity : ComponentActivity() {
             createSessionListener(generation),
             createStatusReporter(generation),
         )
+        CarPlayMediaKeys.attach(this, snapshot.controller, sessionLog)
+        if (activeAirPlaySession != null) {
+            syncAirPlayDarkMode()
+        }
         snapshot.sink.setScreenStreamActiveChangedListener { type, active ->
             onScreenStreamStateChanged(restartGeneration, type, active)
         }
@@ -3814,11 +3827,40 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
+    private fun attemptHotspotSelfHeal(fallbackReason: String) {
+        val app = applicationContext
+        val generation = restartGeneration
+        Thread(
+            {
+                val updated = com.shilapi.xcertplay.legacy.LegacyAutoSetup.trySelfHealHotspotProfile(app)
+                mainHandler.post {
+                    if (hostUiDestroyed || generation != restartGeneration) return@post
+                    if (updated) {
+                        manualHotspotSsid = AirPlayPersistence.loadManualHotspotSsid(this)
+                        manualHotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this)
+                        manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this)
+                        manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this)
+                        manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this)
+                        appendLog("Auto-refreshed saved car hotspot profile after SSID mismatch; restarting")
+                        restartCarPlay("Refreshed car hotspot settings")
+                    } else {
+                        reconnectAfterLoss(fallbackReason)
+                    }
+                }
+            },
+            "carplay-hotspot-self-heal",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun refreshConfiguration(newConfig: Configuration = resources.configuration) {
-        if (lastConfiguration == newConfig) return
-        // resources.configuration is mutated in place, so keep a copy to compare against.
-        lastConfiguration = Configuration(newConfig)
-        val night = nightModeOrNull(newConfig.uiMode) ?: return
+        if (lastConfiguration != newConfig) {
+            // resources.configuration is mutated in place, so keep a copy to compare against.
+            lastConfiguration = Configuration(newConfig)
+        }
+        val night = NightModePolicy.resolveNow(this, newConfig.uiMode) ?: return
         if (night == darkMode) return
         darkMode = night
         appendLog("Head unit switched to ${if (night) "night" else "day"} mode")

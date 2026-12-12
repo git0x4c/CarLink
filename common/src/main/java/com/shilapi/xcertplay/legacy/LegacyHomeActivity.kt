@@ -25,6 +25,7 @@ import com.shilapi.xcertplay.AutoConnectAction
 import com.shilapi.xcertplay.AutoConnectDiagnostics
 import com.shilapi.xcertplay.AutoConnectPolicy
 import com.shilapi.xcertplay.AutoConnectSelfCheck
+import com.shilapi.xcertplay.AutoConnectTriggerState
 import com.shilapi.xcertplay.CarPlayBackgroundSession
 import com.shilapi.xcertplay.CarPlayHostActivity
 import com.shilapi.xcertplay.DiPlayBootstrap
@@ -62,7 +63,8 @@ class LegacyHomeActivity : Activity() {
     private val busy = AtomicBoolean(false)
     private var attempts = 0
     private var lastAttemptAt = 0L
-    private var pausedUntil = 0L
+    private var observedBtWakeGen = AutoConnectTriggerState.btWakeGeneration.get()
+    private var autoSetupAttempted = false
     private var autoHotspotStartAttempted = false
     private var autoConnectSteps = 0
     private var authReady = true
@@ -93,6 +95,7 @@ class LegacyHomeActivity : Activity() {
         val bluetoothOn: Boolean,
         val iPhones: Int,
         val hotspot: Boolean?,
+        val phoneBtConnected: Boolean?,
         val readiness: AutoConnectSelfCheck.Readiness,
     )
     private val tick = object : Runnable {
@@ -107,8 +110,8 @@ class LegacyHomeActivity : Activity() {
         super.onCreate(savedInstanceState)
         authReady = true
         setContentView(buildContent())
+        val appContext = applicationContext
         if (!DiPlayBootstrap.isReady()) {
-            val appContext = applicationContext
             worker.execute {
                 val ok = runCatching { DiPlayBootstrap.ensure(appContext) }.isSuccess
                 handler.post {
@@ -116,6 +119,25 @@ class LegacyHomeActivity : Activity() {
                     authReady = ok
                     if (!ok) toast("认证信息加载失败，无法连接 CarPlay")
                     refreshStatus()
+                }
+            }
+        }
+        if (!autoSetupAttempted) {
+            autoSetupAttempted = true
+            worker.execute {
+                val selectedPhone = LegacyAutoSetup.tryAutoSelectSingleIphone(appContext)
+                val hotspotSaved = LegacyAutoSetup.tryAutoReadHotspotProfile(appContext)
+                if (selectedPhone != null || hotspotSaved) {
+                    handler.post {
+                        if (isFinishing) return@post
+                        if (selectedPhone != null) {
+                            toast("已自动选中已配对的 iPhone：$selectedPhone")
+                        }
+                        if (hotspotSaved) {
+                            toast("已自动读取并保存车机热点信息")
+                        }
+                        refreshStatus()
+                    }
                 }
             }
         }
@@ -140,7 +162,8 @@ class LegacyHomeActivity : Activity() {
         if (guideShown) return
         guideShown = true
         val needsPhone = DiPlayPreferences.phoneAddress(this) == null
-        val needsProfile = AirPlayPersistence.loadManualHotspotSsid(this) == null
+        val needsProfile = AirPlayPersistence.loadWirelessHotspotMode(this) == WirelessHotspotMode.MANUAL &&
+            AirPlayPersistence.loadManualHotspotSsid(this).isBlank()
         if (!needsPhone && !needsProfile) return
         AlertDialog.Builder(this)
             .setTitle("首次使用，三步设置")
@@ -317,8 +340,8 @@ class LegacyHomeActivity : Activity() {
             readinessView.setTextColor(WARNING)
             return
         }
-        val now = System.nanoTime() / 1_000_000L
-        if (now < pausedUntil) {
+        val nowWall = System.currentTimeMillis()
+        if (nowWall < DiPlayPreferences.manualDisconnectPausedUntil(this)) {
             readinessView.text = "自检：已手动断开，自动连接暂停中"
             readinessView.setTextColor(WARNING)
             return
@@ -351,10 +374,16 @@ class LegacyHomeActivity : Activity() {
         } else {
             null
         }
+        val phoneBtConnected = if (bluetoothOn) {
+            LegacyAutoSetup.isSelectedPhoneConnected(context)
+        } else {
+            false
+        }
         return StatusSnapshot(
             bluetoothOn = bluetoothOn,
             iPhones = iPhones,
             hotspot = hotspot,
+            phoneBtConnected = phoneBtConnected,
             readiness = AutoConnectSelfCheck.evaluate(context, mode, bluetoothOn, hotspot),
         )
     }
@@ -367,9 +396,28 @@ class LegacyHomeActivity : Activity() {
     private fun maybeAutoConnect() {
         if (CarPlayBackgroundSession.hasSession()) return
         if (!DiPlayPreferences.autoConnect(this)) return
-        val now = System.nanoTime() / 1_000_000L
-        if (!AutoConnectPause.mayRetry(now, pausedUntil, lastAttemptAt, attempts, AUTO_CONNECT_MAX_ATTEMPTS)) return
-        lastAttemptAt = now
+        val nowWall = System.currentTimeMillis()
+        val pausedUntilWall = DiPlayPreferences.manualDisconnectPausedUntil(this)
+        val wakeGen = AutoConnectTriggerState.btWakeGeneration.get()
+        if (wakeGen != observedBtWakeGen) {
+            observedBtWakeGen = wakeGen
+            if (nowWall >= pausedUntilWall) {
+                attempts = 0
+                lastAttemptAt = 0L
+            }
+        }
+        val phoneBtOnline = snapshot?.phoneBtConnected ?: AutoConnectTriggerState.lastKnownPhoneBtConnected
+        if (!AutoConnectPause.mayRetryTwoTier(
+                nowMillis = nowWall,
+                pausedUntilMillis = pausedUntilWall,
+                lastAttemptAtMillis = lastAttemptAt,
+                attempts = attempts,
+                phoneBluetoothOnline = phoneBtOnline,
+            )
+        ) {
+            return
+        }
+        lastAttemptAt = nowWall
         attempts += 1
         autoHotspotStartAttempted = false
         autoConnectSteps = 0
@@ -489,6 +537,7 @@ class LegacyHomeActivity : Activity() {
     }
 
     private fun connect() {
+        DiPlayPreferences.saveManualDisconnectPausedUntil(this, 0L)
         CarPlayBackgroundSession.pruneIfClosed()
         if (CarPlayBackgroundSession.hasSession()) {
             openProjectionNow(reuseExisting = true)
@@ -542,8 +591,11 @@ class LegacyHomeActivity : Activity() {
 
     private fun disconnect() {
         // The driver asked for this: no unattended start for a while (same idea as the main app's
-        // 10-minute auto-connect pause after Disconnect).
-        pausedUntil = System.nanoTime() / 1_000_000L + AutoConnectPause.MANUAL_PAUSE_MILLIS
+        // 10-minute auto-connect pause after Disconnect), persisted so BT/wake triggers honor it too.
+        DiPlayPreferences.saveManualDisconnectPausedUntil(
+            this,
+            System.currentTimeMillis() + AutoConnectPause.MANUAL_PAUSE_MILLIS,
+        )
         attempts = 0
         lastAttemptAt = 0L
         CarPlayBackgroundSession.stop { runOnUiThread { refreshStatus() } }

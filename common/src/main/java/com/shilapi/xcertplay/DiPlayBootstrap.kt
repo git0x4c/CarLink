@@ -81,4 +81,10 @@ internal object DiPlayPreferences {
     fun saveAutoStartHotspot(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("auto_start_hotspot", value).apply()
     }
+    /** Wall-clock deadline (epoch ms) during which manual Disconnect suppresses auto-connect. */
+    fun manualDisconnectPausedUntil(context: Context): Long =
+        prefs(context).getLong("manual_disconnect_paused_until", 0L)
+    fun saveManualDisconnectPausedUntil(context: Context, epochMillis: Long) {
+        prefs(context).edit().putLong("manual_disconnect_paused_until", epochMillis).apply()
+    }
 }

@@ -21,6 +21,19 @@ class BootReceiver : BroadcastReceiver() {
         StartupDiagnosticSnapshot.received(context, launchEnabled, source)
         if (!launchEnabled) return
 
+        if (DiPlayPreferences.autoConnect(context) &&
+            AirPlayPersistence.loadSilentBackgroundConnect(context)
+        ) {
+            try {
+                DiPlaySessionService.startSilentConnect(context)
+                StartupDiagnosticSnapshot.launchResult(context)
+            } catch (error: RuntimeException) {
+                StartupDiagnosticSnapshot.launchResult(context, error)
+                Log.w(TAG, "Boot silent connect could not start DiPlaySessionService", error)
+            }
+            return
+        }
+
         val launch = Intent(context, com.shilapi.xcertplay.legacy.LegacyHomeActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or

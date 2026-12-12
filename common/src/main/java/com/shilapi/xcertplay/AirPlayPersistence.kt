@@ -43,6 +43,10 @@ object AirPlayPersistence {
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_AUDIO_FOCUS_ENABLED = "audio_focus_enabled"
     private const val KEY_CAR_BLUETOOTH_AUDIO = "car_bluetooth_audio"
+    private const val KEY_NIGHT_MODE_POLICY = "night_mode_policy"
+    private const val KEY_SILENT_BACKGROUND_CONNECT = "silent_background_connect"
+    private const val KEY_QUICK_ASSIST_ENABLED = "quick_assist_enabled"
+    private const val KEY_SHOW_CONNECTION_LOG = "show_connection_log_default"
     private const val KEY_GEELY_BLUETOOTH_CONNECTION_ENABLED = "geely_h52_bluetooth_connection_enabled"
     private const val KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
     private const val KEY_NAVIGATION_AUDIO_CHANNEL = "navigation_audio_channel"
@@ -164,6 +168,48 @@ object AirPlayPersistence {
     fun saveCarBluetoothAudio(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_CAR_BLUETOOTH_AUDIO, enabled)
+            .apply()
+    }
+
+    fun loadNightModePolicy(context: Context): NightModePolicy =
+        NightModePolicy.fromStorageKey(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_NIGHT_MODE_POLICY, null),
+        )
+
+    fun saveNightModePolicy(context: Context, policy: NightModePolicy) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_NIGHT_MODE_POLICY, policy.storageKey)
+            .apply()
+    }
+
+    fun loadSilentBackgroundConnect(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SILENT_BACKGROUND_CONNECT, false)
+
+    fun saveSilentBackgroundConnect(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SILENT_BACKGROUND_CONNECT, enabled)
+            .apply()
+    }
+
+    fun loadQuickAssistEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_QUICK_ASSIST_ENABLED, true)
+
+    fun saveQuickAssistEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_QUICK_ASSIST_ENABLED, enabled)
+            .apply()
+    }
+
+    fun loadShowConnectionLogByDefault(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_CONNECTION_LOG, false)
+
+    fun saveShowConnectionLogByDefault(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SHOW_CONNECTION_LOG, enabled)
             .apply()
     }
 
