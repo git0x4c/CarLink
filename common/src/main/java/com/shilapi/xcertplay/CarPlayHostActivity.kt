@@ -119,6 +119,18 @@ class CarPlayHostActivity : ComponentActivity() {
     private var wideFailureView: TextView? = null
     private var wideConfirmedStageView: TextView? = null
     private var wideWifiRecoveryButton: View? = null
+    private var wideLogColumn: View? = null
+    private var wideLogToggleButton: Button? = null
+    private var wideProgressCardHost: View? = null
+    private var logDrawerExpanded = false
+    private val stepperBadges = mutableListOf<TextView>()
+    private val stepperLabels = mutableListOf<TextView>()
+    private val stepperConnectors = mutableListOf<View>()
+    private var lastStepperIndex = 0
+    private var quickAssistView: com.shilapi.xcertplay.legacy.CarPlayQuickAssistView? = null
+    private var reconnectingBanner: View? = null
+    private var mainVideoFirstFrameRendered = false
+    private var hadActiveVideoThisSession = false
     private var latestLogButton: Button? = null
     private var wifiRecoveryButton: View? = null
     private var reconnectAttempts = 0
@@ -422,6 +434,13 @@ class CarPlayHostActivity : ComponentActivity() {
         pendingDisplaySize = null
         applyDisplaySize(size)
     }
+    private val revealVideoFallback = Runnable {
+        if (!hostUiDestroyed && SCREEN_TYPE_MAIN in activeScreenStreamTypes && !mainVideoFirstFrameRendered) {
+            mainVideoFirstFrameRendered = true
+            hadActiveVideoThisSession = true
+            updateDebugOverlays(animateHide = true)
+        }
+    }
 
     private val textureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
@@ -705,6 +724,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         ensureClusterPresentation()
         maybeStartCarPlay()
+        updateDebugOverlays()
         applyFullscreenMode()
     }
 
@@ -1043,6 +1063,7 @@ class CarPlayHostActivity : ComponentActivity() {
         if (MapMirrors.onChanged === mirrorsChanged) MapMirrors.onChanged = null
         dismissClusterPresentation()
         mainHandler.removeCallbacks(applyDisplaySize)
+        mainHandler.removeCallbacks(revealVideoFallback)
         mainHandler.removeCallbacks(expireOldLogLines)
         mainHandler.removeCallbacks(refreshPendingLogView)
         mainHandler.removeCallbacks(showStageElapsedNotice)
@@ -1091,121 +1112,281 @@ class CarPlayHostActivity : ComponentActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(32), dp(32), dp(32), dp(32))
-            setBackgroundColor(Color.rgb(12, 17, 27))
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.BG)
             isClickable = true
         }
         panel.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_carplay); contentDescription = getString(R.string.carplay)
-        }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        }, LinearLayout.LayoutParams(dp(72), dp(72)))
         panel.addView(TextView(this).apply {
-            text = "CarPlayLegacy44"; textSize = 34f; setTextColor(Color.rgb(241, 245, 252))
-            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(14))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            text = "CarPlayLegacy44"; textSize = 28f; setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(10))
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
         })
         val stage = TextView(this).apply {
-            text = getString(R.string.getting_carplay_ready); textSize = 22f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(241, 245, 252))
+            text = getString(R.string.getting_carplay_ready); textSize = 20f; gravity = Gravity.CENTER
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
         }
         panel.addView(stage)
         panel.addView(TextView(this).apply {
             text = if (wirelessEnabled) getString(R.string.keep_your_iphone_nearby_with_bluetooth_and_wi_fi_on_allow)
                 else getString(R.string.use_a_usb_data_cable_and_unlock_your_iphone_allow_trust_an)
-            textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.rgb(168, 182, 202))
-            setPadding(0, dp(14), 0, dp(24))
+            textSize = 15f; gravity = Gravity.CENTER; setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.MUTED)
+            setPadding(0, dp(10), 0, dp(20))
         })
         panel.addView(Button(this).apply {
-            text = getString(R.string.reset_carplay_wi_fi); isAllCaps = false; textSize = 18f
+            text = getString(R.string.reset_carplay_wi_fi); isAllCaps = false; textSize = 16f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN_SOFT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN,
+                strokeWidthPx = dp(1),
+            )
             visibility = View.GONE
             setOnClickListener { showDiPlayHome("wireless-recovery") }
             wifiRecoveryButton = this
-        }, LinearLayout.LayoutParams(dp(300), dp(64)).apply { bottomMargin = dp(12) })
+        }, LinearLayout.LayoutParams(dp(280), dp(54)).apply { bottomMargin = dp(10) })
         panel.addView(Button(this).apply {
-            text = getString(R.string.back_to_diplay); isAllCaps = false; textSize = 18f
-            setTextColor(Color.rgb(12, 17, 27))
-            background = GradientDrawable().apply { setColor(Color.rgb(166, 200, 255)); cornerRadius = dp(20).toFloat() }
+            text = getString(R.string.back_to_diplay); isAllCaps = false; textSize = 17f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT_ON_ACCENT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(15).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT_PRESSED,
+            )
             setOnClickListener { showDiPlayHome() }
-        }, LinearLayout.LayoutParams(dp(300), dp(64)))
+        }, LinearLayout.LayoutParams(dp(280), dp(54)))
         panel.addView(TextView(this).apply {
             text = getString(R.string.in_carplay_swipe_down_with_three_fingers_to_open_diplay_se)
-            textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.rgb(168, 182, 202)); setPadding(0, dp(20), 0, 0)
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.MUTED); setPadding(0, dp(16), 0, dp(10))
         })
         panel.addView(Button(this).apply {
             text = connectionUiText("保存诊断报告", "Save report")
             isAllCaps = false
+            textSize = 15f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+                strokeWidthPx = dp(1),
+            )
             contentDescription = "connection-save-report-narrow"
             setOnClickListener { saveConnectionReport() }
-        }, LinearLayout.LayoutParams(dp(300), dp(56)))
+        }, LinearLayout.LayoutParams(dp(280), dp(48)))
+        val assist = com.shilapi.xcertplay.legacy.CarPlayQuickAssistView(
+            context = this,
+            isZh = resources.configuration.locale?.language == "zh",
+            onReturnHome = { showDiPlayHome() },
+            onToggleNightMode = { toggleQuickNightMode() },
+            onReconnect = {
+                if (controller == null) maybeStartCarPlay() else restartCarPlay("Quick-assist reconnect")
+            },
+            onExportReport = { saveConnectionReport() },
+        ).apply {
+            visibility = View.GONE
+        }
+        val reconBanner = buildReconnectingBanner()
+        root.addView(assist, com.shilapi.xcertplay.legacy.CarPlayQuickAssistView.createLayoutParams(this))
         root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         root.addView(buildWideConnectionPanel(), FrameLayout.LayoutParams(-1, -1))
+        root.addView(
+            reconBanner,
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(14)
+            },
+        )
         videoView = video
         gestureOverlay = gestureLayer
         stageStatusView = stage
         connectionPanel = panel
+        quickAssistView = assist
+        reconnectingBanner = reconBanner
         updateDebugOverlays()
         return root
     }
 
-    /** Wide 16:9 and wider head units use a split connection surface until video is active. */
+    private fun buildReconnectingBanner(): View {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            contentDescription = "connection-reconnecting-banner"
+            setPadding(dp(16), dp(8), dp(10), dp(8))
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.rounded(
+                radiusPx = dp(20).toFloat(),
+                fill = Color.argb(236, 28, 36, 52),
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN,
+                strokeWidthPx = dp(1),
+            )
+        }
+        pill.addView(
+            View(this).apply {
+                background = com.shilapi.xcertplay.legacy.LegacyUiTheme.dot(
+                    com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN,
+                )
+            },
+            LinearLayout.LayoutParams(dp(9), dp(9)).apply { rightMargin = dp(10) },
+        )
+        pill.addView(
+            TextView(this).apply {
+                text = connectionUiText("CarPlay 连接中断，正在自动重连…", "CarPlay disconnected, reconnecting…")
+                textSize = 14f
+                typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+                setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            },
+            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(12) },
+        )
+        pill.addView(
+            Button(this).apply {
+                text = connectionUiText("立即重试", "Retry")
+                isAllCaps = false
+                textSize = 13f
+                typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+                setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT_ON_ACCENT)
+                setPadding(dp(12), 0, dp(12), 0)
+                background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                    radiusPx = dp(12).toFloat(),
+                    normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN,
+                    pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.BUSY,
+                )
+                setOnClickListener {
+                    if (controller == null) maybeStartCarPlay() else restartCarPlay("Banner retry")
+                }
+            },
+            LinearLayout.LayoutParams(-2, dp(34)),
+        )
+        return pill
+    }
+
+    /** Wide landscape head units show a centered cockpit progress card, with live logs one tap away. */
     private fun buildWideConnectionPanel(): View {
+        logDrawerExpanded = AirPlayPersistence.loadShowConnectionLogByDefault(this)
+        stepperBadges.clear()
+        stepperLabels.clear()
+        stepperConnectors.clear()
+        lastStepperIndex = 0
+
         val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(150, 0, 0, 0))
+            setBackgroundColor(Color.argb(236, 11, 16, 26))
             isClickable = true
             contentDescription = "connection-panel"
         }
         val columns = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(22), dp(22), dp(22), dp(22))
+            gravity = Gravity.CENTER
+            isBaselineAligned = false
+            setPadding(dp(22), dp(18), dp(22), dp(18))
         }
         val leftContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(28), dp(24), dp(28), dp(24))
-            setBackgroundColor(Color.argb(238, 12, 17, 27))
+            setPadding(dp(26), dp(22), dp(26), dp(22))
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.rounded(
+                radiusPx = dp(20).toFloat(),
+                fill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER,
+                strokeWidthPx = dp(1),
+            )
         }
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(20), dp(24), dp(20))
-            setBackgroundColor(Color.argb(232, 7, 11, 17))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.rounded(
+                radiusPx = dp(20).toFloat(),
+                fill = Color.argb(242, 9, 14, 22),
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER,
+                strokeWidthPx = dp(1),
+            )
         }
 
-        leftContent.addView(TextView(this).apply {
+        // Card header: brand icon + title + diagnostic log drawer toggle
+        val cardHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        cardHeader.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_carplay)
+                contentDescription = getString(R.string.carplay)
+            },
+            LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) },
+        )
+        val titleStack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleStack.addView(TextView(this).apply {
             text = "CarPlayLegacy44"
-            textSize = 28f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(241, 245, 252))
+            textSize = 22f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
             contentDescription = "connection-title"
-        }, LinearLayout.LayoutParams(-1, -2))
-        leftContent.addView(TextView(this).apply {
-            text = connectionUiText("连接状态", "Connection status")
-            textSize = 15f
-            setTextColor(Color.rgb(150, 168, 190))
-            setPadding(0, dp(18), 0, dp(8))
-        }, LinearLayout.LayoutParams(-1, -2))
+        })
+        titleStack.addView(TextView(this).apply {
+            text = connectionUiText("正在建立无线 CarPlay 连接", "Establishing wireless CarPlay connection")
+            textSize = 13f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.MUTED)
+        })
+        cardHeader.addView(titleStack, LinearLayout.LayoutParams(0, -2, 1f))
+        val logToggle = Button(this).apply {
+            text = if (logDrawerExpanded) connectionUiText("隐藏日志", "Hide log") else connectionUiText("诊断日志", "Logs")
+            isAllCaps = false
+            textSize = 13f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT)
+            setPadding(dp(14), 0, dp(14), 0)
+            contentDescription = "connection-toggle-log"
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT_SOFT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT,
+                strokeWidthPx = dp(1),
+            )
+            setOnClickListener {
+                logDrawerExpanded = !logDrawerExpanded
+                updateDebugOverlays()
+            }
+        }
+        wideLogToggleButton = logToggle
+        cardHeader.addView(logToggle, LinearLayout.LayoutParams(-2, dp(38)))
+        leftContent.addView(cardHeader, LinearLayout.LayoutParams(-1, -2))
+
+        // 4-step visual connection stepper
+        leftContent.addView(
+            buildStepperRow(),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(14) },
+        )
+        leftContent.addView(com.shilapi.xcertplay.legacy.LegacyUiTheme.divider(this))
+
         val stage = TextView(this).apply {
             text = connectionUiText("正在准备 CarPlay", "Preparing CarPlay")
-            textSize = 25f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(241, 245, 252))
+            textSize = 23f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
             contentDescription = "connection-stage"
             maxLines = 3
         }
         wideStageView = stage
-        leftContent.addView(stage, LinearLayout.LayoutParams(-1, -2))
+        leftContent.addView(stage, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         val guidance = TextView(this).apply {
-            text = connectionUiText("等待连接阶段状态。", "Waiting for a connection stage.")
-            textSize = 18f
-            setTextColor(Color.rgb(190, 204, 222))
-            setPadding(0, dp(12), 0, dp(4))
+            text = connectionUiText("请保持 iPhone 在车内并开启蓝牙和 Wi-Fi。", "Keep your iPhone nearby with Bluetooth and Wi-Fi on.")
+            textSize = 16f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.MUTED)
+            setPadding(0, dp(8), 0, dp(4))
             contentDescription = "connection-guidance"
-            maxLines = 5
+            maxLines = 4
         }
         wideGuidanceView = guidance
         leftContent.addView(guidance, LinearLayout.LayoutParams(-1, -2))
         val keyDetails = TextView(this).apply {
-            textSize = 16f
-            setTextColor(Color.rgb(242, 196, 96))
-            setPadding(0, dp(8), 0, dp(4))
+            textSize = 14f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.BUSY)
+            setPadding(0, dp(6), 0, dp(2))
             contentDescription = "connection-key-diagnostics"
             text = keyDiagnostics.summary()
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
@@ -1213,19 +1394,19 @@ class CarPlayHostActivity : ComponentActivity() {
         keyDiagnosticsView = keyDetails
         leftContent.addView(keyDetails, LinearLayout.LayoutParams(-1, -2))
         val elapsed = TextView(this).apply {
-            textSize = 14f
-            setTextColor(Color.rgb(242, 196, 96))
+            textSize = 13f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.BUSY)
             visibility = View.GONE
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(6), 0, dp(2))
             contentDescription = "connection-stage-elapsed"
             maxLines = 2
         }
         wideElapsedView = elapsed
         leftContent.addView(elapsed, LinearLayout.LayoutParams(-1, -2))
         val confirmed = TextView(this).apply {
-            textSize = 14f
-            setTextColor(Color.rgb(146, 190, 160))
-            setPadding(0, dp(6), 0, dp(4))
+            textSize = 13f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.OK)
+            setPadding(0, dp(4), 0, dp(2))
             contentDescription = "connection-last-confirmed-stage"
             visibility = View.GONE
             maxLines = 2
@@ -1233,53 +1414,95 @@ class CarPlayHostActivity : ComponentActivity() {
         wideConfirmedStageView = confirmed
         leftContent.addView(confirmed, LinearLayout.LayoutParams(-1, -2))
         val failure = TextView(this).apply {
-            textSize = 15f
-            setTextColor(Color.rgb(255, 184, 166))
+            textSize = 14f
+            setTextColor(Color.rgb(255, 198, 184))
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(150, 107, 35, 30))
-                cornerRadius = dp(10).toFloat()
-            }
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.rounded(
+                radiusPx = dp(12).toFloat(),
+                fill = com.shilapi.xcertplay.legacy.LegacyUiTheme.DANGER_SOFT,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.DANGER,
+                strokeWidthPx = dp(1),
+            )
             visibility = View.GONE
             contentDescription = "connection-last-failure"
-            maxLines = 8
+            maxLines = 6
         }
         wideFailureView = failure
-        leftContent.addView(failure, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        leftContent.addView(failure, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         val wifiRecovery = Button(this).apply {
             text = getString(R.string.reset_carplay_wi_fi)
             isAllCaps = false
-            textSize = 17f
+            textSize = 15f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN_SOFT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.WARN,
+                strokeWidthPx = dp(1),
+            )
             visibility = View.GONE
             setOnClickListener { showDiPlayHome("wireless-recovery") }
             contentDescription = "connection-wifi-recovery"
         }
         wideWifiRecoveryButton = wifiRecovery
-        leftContent.addView(wifiRecovery, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(18) })
-        leftContent.addView(Button(this).apply {
-            text = connectionUiText("重试连接", "Retry connection")
+        leftContent.addView(wifiRecovery, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actionsRow.addView(Button(this).apply {
+            text = connectionUiText("重试连接", "Retry")
             isAllCaps = false
-            textSize = 18f
+            textSize = 16f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT_ON_ACCENT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT_PRESSED,
+            )
             contentDescription = "connection-retry"
             setOnClickListener {
                 if (controller == null) maybeStartCarPlay() else restartCarPlay("User requested connection retry")
             }
-        }, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(18) })
-        leftContent.addView(Button(this).apply {
+        }, LinearLayout.LayoutParams(0, dp(50), 1.2f).apply { rightMargin = dp(10) })
+        actionsRow.addView(Button(this).apply {
             text = getString(R.string.carplay_settings)
             isAllCaps = false
-            textSize = 18f
+            textSize = 15f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+                strokeWidthPx = dp(1),
+            )
             contentDescription = "connection-open-settings"
             setOnClickListener { openSettingsMenu() }
-        }, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(18) })
-        leftContent.addView(Button(this).apply {
+        }, LinearLayout.LayoutParams(0, dp(50), 0.9f).apply { rightMargin = dp(10) })
+        actionsRow.addView(Button(this).apply {
             text = getString(R.string.back_to_diplay)
             isAllCaps = false
-            textSize = 18f
+            textSize = 15f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(14).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+                strokeWidthPx = dp(1),
+            )
             contentDescription = "connection-return-home"
             setOnClickListener { showDiPlayHome() }
-        }, LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(10) })
+        }, LinearLayout.LayoutParams(0, dp(50), 0.9f))
+        leftContent.addView(actionsRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
 
         val logHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1287,15 +1510,24 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         logHeader.addView(TextView(this).apply {
             text = connectionUiText("实时连接日志", "Live connection log")
-            textSize = 19f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(220, 231, 245))
+            textSize = 17f
+            typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
             contentDescription = "connection-log-title"
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val latest = Button(this).apply {
             text = connectionUiText("回到最新", "Latest")
             isAllCaps = false
-            textSize = 15f
+            textSize = 13f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(12).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+                strokeWidthPx = dp(1),
+            )
+            setPadding(dp(10), 0, dp(10), 0)
             visibility = View.GONE
             contentDescription = "connection-log-latest"
             setOnClickListener {
@@ -1307,16 +1539,25 @@ class CarPlayHostActivity : ComponentActivity() {
         logHeader.addView(Button(this).apply {
             text = connectionUiText("保存诊断报告", "Save report")
             isAllCaps = false
-            textSize = 16f
+            textSize = 14f
+            setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.pressableRounded(
+                radiusPx = dp(12).toFloat(),
+                normalFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                pressedFill = com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_PRESSED,
+                stroke = com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+                strokeWidthPx = dp(1),
+            )
+            setPadding(dp(12), 0, dp(12), 0)
             contentDescription = "connection-save-report"
             setOnClickListener { saveConnectionReport() }
-        }, LinearLayout.LayoutParams(-2, dp(48)))
+        }, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(8) })
         latestLogButton = latest
-        logHeader.addView(latest, LinearLayout.LayoutParams(-2, dp(44)))
+        logHeader.addView(latest, LinearLayout.LayoutParams(-2, dp(40)))
         right.addView(logHeader, LinearLayout.LayoutParams(-1, -2))
 
         val logText = TextView(this).apply {
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.rgb(182, 207, 183))
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -1326,7 +1567,10 @@ class CarPlayHostActivity : ComponentActivity() {
         val logs = ScrollView(this).apply {
             isFillViewport = true
             addView(logText, FrameLayout.LayoutParams(-1, -2))
-            setBackgroundColor(Color.argb(80, 0, 0, 0))
+            background = com.shilapi.xcertplay.legacy.LegacyUiTheme.rounded(
+                radiusPx = dp(12).toFloat(),
+                fill = Color.argb(110, 0, 0, 0),
+            )
         }
         statusView = logText
         statusScrollView = logs
@@ -1346,11 +1590,141 @@ class CarPlayHostActivity : ComponentActivity() {
             addView(leftContent, FrameLayout.LayoutParams(-1, -2))
             contentDescription = "connection-actions-scroll"
         }
-        columns.addView(leftScroll, LinearLayout.LayoutParams(0, -1, 0.40f).apply { rightMargin = dp(12) })
-        columns.addView(right, LinearLayout.LayoutParams(0, -1, 0.60f).apply { leftMargin = dp(12) })
+        wideProgressCardHost = leftScroll
+        wideLogColumn = right
+        columns.addView(leftScroll, LinearLayout.LayoutParams(dp(640), -2))
+        columns.addView(right, LinearLayout.LayoutParams(0, -1, 0.56f).apply { leftMargin = dp(14) })
         overlay.addView(columns, FrameLayout.LayoutParams(-1, -1))
         wideConnectionPanel = overlay
+        updateConnectionStepper(status = null, sessionActive = false)
         return overlay
+    }
+
+    private fun buildStepperRow(): View {
+        val labels = if (resources.configuration.locale?.language == "zh") {
+            com.shilapi.xcertplay.legacy.ConnectionProgressStepper.LABELS_ZH
+        } else {
+            com.shilapi.xcertplay.legacy.ConnectionProgressStepper.LABELS_EN
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "connection-stepper"
+        }
+        for (i in labels.indices) {
+            val stepCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            val badge = TextView(this).apply {
+                text = (i + 1).toString()
+                textSize = 12f
+                typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+                gravity = Gravity.CENTER
+            }
+            val label = TextView(this).apply {
+                text = labels[i]
+                textSize = 12f
+                typeface = com.shilapi.xcertplay.legacy.LegacyUiTheme.typefaceMedium()
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            stepperBadges += badge
+            stepperLabels += label
+            stepCol.addView(badge, LinearLayout.LayoutParams(dp(26), dp(26)))
+            stepCol.addView(label, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
+            row.addView(stepCol, LinearLayout.LayoutParams(-2, -2))
+            if (i < labels.lastIndex) {
+                val connector = View(this).apply {
+                    setBackgroundColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG)
+                }
+                stepperConnectors += connector
+                row.addView(
+                    connector,
+                    LinearLayout.LayoutParams(0, dp(2), 1f).apply {
+                        leftMargin = dp(6)
+                        rightMargin = dp(6)
+                        bottomMargin = dp(16)
+                    },
+                )
+            }
+        }
+        return row
+    }
+
+    private fun updateConnectionStepper(status: CarPlayStatus?, sessionActive: Boolean) {
+        if (stepperBadges.size != 4) return
+        val state = com.shilapi.xcertplay.legacy.ConnectionProgressStepper.resolve(
+            status = status,
+            sessionActive = sessionActive,
+            mainVideoActive = SCREEN_TYPE_MAIN in activeScreenStreamTypes && mainVideoFirstFrameRendered,
+            previousIndex = lastStepperIndex,
+        )
+        lastStepperIndex = state.activeIndex
+        for (i in 0 until 4) {
+            val badge = stepperBadges[i]
+            val label = stepperLabels[i]
+            when {
+                state.completedAll || i < state.activeIndex -> {
+                    badge.text = "✓"
+                    badge.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT_ON_ACCENT)
+                    badge.background = com.shilapi.xcertplay.legacy.LegacyUiTheme.dot(
+                        com.shilapi.xcertplay.legacy.LegacyUiTheme.OK,
+                    )
+                    label.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.OK)
+                }
+                i == state.activeIndex && state.failed -> {
+                    badge.text = "!"
+                    badge.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+                    badge.background = com.shilapi.xcertplay.legacy.LegacyUiTheme.dot(
+                        com.shilapi.xcertplay.legacy.LegacyUiTheme.DANGER,
+                    )
+                    label.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.DANGER)
+                }
+                i == state.activeIndex -> {
+                    badge.text = (i + 1).toString()
+                    badge.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT_ON_ACCENT)
+                    badge.background = com.shilapi.xcertplay.legacy.LegacyUiTheme.dot(
+                        com.shilapi.xcertplay.legacy.LegacyUiTheme.ACCENT,
+                    )
+                    label.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.TEXT)
+                }
+                else -> {
+                    badge.text = (i + 1).toString()
+                    badge.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.MUTED)
+                    badge.background = com.shilapi.xcertplay.legacy.LegacyUiTheme.dot(
+                        com.shilapi.xcertplay.legacy.LegacyUiTheme.SURFACE_ALT,
+                    )
+                    label.setTextColor(com.shilapi.xcertplay.legacy.LegacyUiTheme.DIM)
+                }
+            }
+        }
+        for (i in stepperConnectors.indices) {
+            val done = state.completedAll || i < state.activeIndex
+            stepperConnectors[i].setBackgroundColor(
+                if (done) com.shilapi.xcertplay.legacy.LegacyUiTheme.OK
+                else com.shilapi.xcertplay.legacy.LegacyUiTheme.BORDER_STRONG,
+            )
+        }
+    }
+
+    private fun toggleQuickNightMode() {
+        val nextDark = !darkMode
+        darkMode = nextDark
+        AirPlayPersistence.saveNightModePolicy(
+            this,
+            if (nextDark) NightModePolicy.ALWAYS_DARK else NightModePolicy.ALWAYS_LIGHT,
+        )
+        syncAirPlayDarkMode()
+        android.widget.Toast.makeText(
+            this,
+            if (nextDark) {
+                connectionUiText("已切换为夜间深色模式", "Switched to night mode")
+            } else {
+                connectionUiText("已切换为日间浅色模式", "Switched to day mode")
+            },
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
     }
 
     private fun buildSettingsMenu(): View {
@@ -3538,9 +3912,24 @@ class CarPlayHostActivity : ComponentActivity() {
                     )
                     wideConfirmedStageView?.visibility = View.VISIBLE
                     syncAirPlayDarkMode()
+                    updateConnectionStepper(status = null, sessionActive = true)
                     updateDebugOverlays()
                     if (menuOpen) return@runOnUiThread
                     appendLog("AirPlay session active")
+                }
+            }
+
+            override fun onVideoFrameRendered(session: AirPlaySession) {
+                if (mainVideoFirstFrameRendered) return
+                runOnUiThread {
+                    if (hostUiDestroyed || controllerGeneration != restartGeneration) return@runOnUiThread
+                    if (!mainVideoFirstFrameRendered) {
+                        mainVideoFirstFrameRendered = true
+                        hadActiveVideoThisSession = true
+                        mainHandler.removeCallbacks(revealVideoFallback)
+                        updateConnectionStepper(status = null, sessionActive = true)
+                        updateDebugOverlays(animateHide = true)
+                    }
                 }
             }
 
@@ -3555,6 +3944,8 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     if (menuOpen) return@runOnUiThread
                     activeScreenStreamTypes.clear()
+                    mainVideoFirstFrameRendered = false
+                    mainHandler.removeCallbacks(revealVideoFallback)
                     setConnectionStage(getString(R.string.carplay_session_ended_reconnecting))
                     appendLog("AirPlay session ended; reconnecting from scratch")
                     reconnectAfterLoss("AirPlay session ended")
@@ -3570,6 +3961,8 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     if (menuOpen) return@runOnUiThread
                     activeScreenStreamTypes.clear()
+                    mainVideoFirstFrameRendered = false
+                    mainHandler.removeCallbacks(revealVideoFallback)
                     setConnectionStage(getString(R.string.transport_error_reconnecting))
                     recordExplicitFailure(message)
                     appendLog("CarPlay transport error: $message; reconnecting from scratch")
@@ -4176,6 +4569,9 @@ class CarPlayHostActivity : ComponentActivity() {
         if (!shuttingDown.compareAndSet(false, true)) { completion(); return }
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
+        mainHandler.removeCallbacks(revealVideoFallback)
+        mainVideoFirstFrameRendered = false
+        hadActiveVideoThisSession = false
         val oldController = controller
         val oldSink = sink
         CarPlayMediaKeys.detach(oldController)
@@ -4304,8 +4700,18 @@ class CarPlayHostActivity : ComponentActivity() {
             if (shuttingDown.get() || generation != restartGeneration) return@runOnUiThread
             if (active) {
                 activeScreenStreamTypes.add(type)
+                if (type == SCREEN_TYPE_MAIN) {
+                    if (!mainVideoFirstFrameRendered) {
+                        mainHandler.removeCallbacks(revealVideoFallback)
+                        mainHandler.postDelayed(revealVideoFallback, FIRST_FRAME_FALLBACK_MILLIS)
+                    }
+                }
             } else {
                 activeScreenStreamTypes.remove(type)
+                if (type == SCREEN_TYPE_MAIN) {
+                    mainVideoFirstFrameRendered = false
+                    mainHandler.removeCallbacks(revealVideoFallback)
+                }
             }
             if (type == SCREEN_TYPE_ALT) {
                 Log.i(ClusterMapPresentation.TAG, "cluster stream active=$active")
@@ -4389,6 +4795,7 @@ class CarPlayHostActivity : ComponentActivity() {
             wideFailureView?.text = failureCardText(lastFailureMessage!!, lastFailureAdvice.orEmpty())
             wideFailureView?.visibility = View.VISIBLE
         }
+        updateConnectionStepper(status = status, sessionActive = activeAirPlaySession != null)
         updateDebugOverlays()
     }
 
@@ -4571,18 +4978,72 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun connectionUiText(chinese: String, english: String): String =
         if (resources.configuration.locale?.language == "zh") chinese else english
 
-    private fun updateDebugOverlays() {
+    private fun updateDebugOverlays(animateHide: Boolean = false) {
         val wide = isWideConnectionSurface()
-        val mainVideoActive = SCREEN_TYPE_MAIN in activeScreenStreamTypes
-        connectionPanel?.visibility =
-            if (!wide && activeScreenStreamTypes.isEmpty()) View.VISIBLE else View.GONE
-        wideConnectionPanel?.visibility = if (wide && !mainVideoActive) View.VISIBLE else View.GONE
-        val logVisible = wide && !mainVideoActive
+        val mainVideoReady = SCREEN_TYPE_MAIN in activeScreenStreamTypes && mainVideoFirstFrameRendered
+        val showNarrow = !wide && !mainVideoReady && activeScreenStreamTypes.isEmpty()
+        val showWide = wide && !mainVideoReady
+
+        setOverlayVisible(connectionPanel, showNarrow, animateHide)
+        setOverlayVisible(wideConnectionPanel, showWide, animateHide)
+
+        wideLogToggleButton?.text = if (logDrawerExpanded) {
+            connectionUiText("隐藏日志", "Hide log")
+        } else {
+            connectionUiText("诊断日志", "Logs")
+        }
+        wideLogColumn?.visibility = if (logDrawerExpanded) View.VISIBLE else View.GONE
+        wideProgressCardHost?.let { host ->
+            val lp = host.layoutParams as? LinearLayout.LayoutParams
+            if (lp != null) {
+                if (logDrawerExpanded) {
+                    lp.width = 0
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.weight = 0.44f
+                } else {
+                    lp.width = dp(640).coerceAtMost((resources.displayMetrics.widthPixels * 0.92f).toInt())
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    lp.weight = 0f
+                }
+                host.layoutParams = lp
+            }
+        }
+
+        val logVisible = showWide && logDrawerExpanded
         statusScrollView?.visibility = if (logVisible) View.VISIBLE else View.GONE
         if (logVisible && logUiDirty) {
             refreshLogView(System.currentTimeMillis())
         }
+        reconnectingBanner?.visibility =
+            if (!mainVideoReady && hadActiveVideoThisSession && !menuOpen) View.VISIBLE else View.GONE
+        quickAssistView?.showPill(
+            mainVideoReady && !menuOpen && AirPlayPersistence.loadQuickAssistEnabled(this),
+        )
         updateLatestLogButton()
+    }
+
+    private fun setOverlayVisible(view: View?, visible: Boolean, animateHide: Boolean) {
+        val target = view ?: return
+        target.animate().cancel()
+        if (visible) {
+            target.alpha = 1f
+            target.visibility = View.VISIBLE
+        } else if (animateHide && target.visibility == View.VISIBLE) {
+            target.animate()
+                .alpha(0f)
+                .setDuration(OVERLAY_FADE_OUT_MILLIS)
+                .withEndAction {
+                    val stillReady = SCREEN_TYPE_MAIN in activeScreenStreamTypes && mainVideoFirstFrameRendered
+                    if (stillReady || target !== wideConnectionPanel) {
+                        target.visibility = View.GONE
+                    }
+                    target.alpha = 1f
+                }
+                .start()
+        } else {
+            target.alpha = 1f
+            target.visibility = View.GONE
+        }
     }
 
     private fun isWideConnectionSurface(): Boolean {
@@ -4760,7 +5221,18 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun applyFullscreenMode() {
         if (Build.VERSION.SDK_INT < 20) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            @Suppress("DEPRECATION")
+            var flags = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                @Suppress("DEPRECATION")
+                flags = flags or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
             return
         }
         val hideTop = hideTopBar
@@ -4860,8 +5332,10 @@ class CarPlayHostActivity : ComponentActivity() {
         const val MAX_VISIBLE_LOG_LINES = 400
         const val LOG_UI_REFRESH_INTERVAL_MILLIS = 250L
         const val STAGE_STALL_NOTICE_MILLIS = 30_000L
-        const val WIDE_CONNECTION_MIN_WIDTH_DP = 900
-        const val WIDE_CONNECTION_MIN_ASPECT = 1.6f
+        const val FIRST_FRAME_FALLBACK_MILLIS = 600L
+        const val OVERLAY_FADE_OUT_MILLIS = 180L
+        const val WIDE_CONNECTION_MIN_WIDTH_DP = 700
+        const val WIDE_CONNECTION_MIN_ASPECT = 1.4f
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val CONFIGURATION_POLL_INTERVAL_MILLIS = 2_000L
         const val RECONNECT_DELAY_MILLIS = 2_000L
